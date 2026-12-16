@@ -64,6 +64,10 @@ class EmbeddingSettings(BaseModel):
     batch_size: int = Field(default=64, ge=1, le=2048)
     chunk_size: int = Field(default=1000, ge=100, le=8000)
     chunk_overlap: int = Field(default=150, ge=0, le=2000)
+    hierarchical_chunking: bool = Field(
+        default=True,
+        description="Structure-aware chunking (document → section → precept/chunk).",
+    )
     timeout: float = Field(default=120.0, ge=1.0)
 
     @field_validator("base_url")
@@ -115,6 +119,10 @@ class RetrievalSettings(BaseModel):
     use_rag: bool = True
     use_graph: bool = True
     use_grounding: bool = True
+    parent_retrieval: bool = Field(
+        default=True,
+        description="Small-to-big: expand retrieved units to their section parent with route.",
+    )
     rerank: RerankSettings = Field(default_factory=RerankSettings)
 
 

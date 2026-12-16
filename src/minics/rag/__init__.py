@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from minics.rag.chunking import Chunk, estimate_tokens, split_markdown, split_text
+from minics.rag.chunking import (
+    Chunk,
+    Hierarchy,
+    estimate_tokens,
+    precept_label,
+    split_hierarchical,
+    split_markdown,
+    split_text,
+)
 from minics.rag.fusion import fuse_hit_lists, normalise, reciprocal_rank_fusion
 from minics.rag.retriever import (
     HybridRetriever,
@@ -15,6 +23,7 @@ from minics.rag.vectorstore import DEFAULT_COLLECTION, VectorStore, VectorStoreE
 __all__ = [
     "DEFAULT_COLLECTION",
     "Chunk",
+    "Hierarchy",
     "HybridRetriever",
     "RetrievalResult",
     "RetrievedChunk",
@@ -24,7 +33,9 @@ __all__ = [
     "estimate_tokens",
     "fuse_hit_lists",
     "normalise",
+    "precept_label",
     "reciprocal_rank_fusion",
+    "split_hierarchical",
     "split_markdown",
     "split_text",
 ]

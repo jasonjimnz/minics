@@ -75,3 +75,46 @@ implementación; rojo verificado: 12 fallos + 2 skips explícitos
   `pgvector: psycopg no está instalado en el entorno de test` (se ejecutan si
   hay `QDRANT_URL`/`PGVECTOR_DSN` + librería).
 - Suite completa: **82 passed, 2 skipped** en 8.46 s.
+
+---
+
+## F2 — Chunking jerárquico + parent retrieval (MEJORAS §2)
+
+**Gate:** eval (F0) — Recall@5 a nivel de precepto ≥ chunking plano + 20 pts.
+
+**Tests rojos primero:** `tests/test_hierarchical.py` (5 tests) → rojo
+(`ImportError: split_hierarchical`, recall hier 0.000 vs flat 0.091 en la
+primera medición con spans sin recortar).
+
+**Implementación:**
+- `rag/chunking.py`: `Chunk` extendido (retrocompatible: `unit`, `level`,
+  `parent_key`, `key`, `start`, `end`); `split_hierarchical()` construye
+  documento → sección (h1..h4) → precepto/chunk; preceptos detectados como
+  heading (`### Artículo 68…`) o línea plana (`Artículo 2. …`, `Art.`, `§`);
+  offsets exactos (`markdown[start:end] == text`); `Hierarchy.units` +
+  `Hierarchy.parents` (`parent_for(unit)`); `split_markdown()` (plano) conserva
+  firma y añade offsets en metadata; `precept_label()`.
+- `rag/indexer.py`: usa `split_hierarchical` cuando
+  `embedding.hierarchical_chunking=True` (default; flag permite modo plano);
+  hojas embebidas en el vector store; padres de sección persistidos en
+  `document_chunks` con `vector_id=doc-{id}-parent-{key}` e `idx` offset
+  `100000+` (no colisionan ni cuentan como chunks embebidos); metadata de hoja
+  con `unit`, `level`, offsets y `parent_vector_id`.
+- `rag/retriever.py`: `RetrievedChunk` con `unit`, `level`, offsets, `parent_id`,
+  `parent_text`, `parent_heading`, `route`, `expanded_text`; small-to-big:
+  recupera la hoja y expande al padre de sección con su ruta;
+  `retrieval.parent_retrieval` (default True) desactiva la expansión;
+  `context_text()` usa el texto del padre + ruta.
+- Config: `embedding.hierarchical_chunking` y `retrieval.parent_retrieval`.
+
+**Evidencia medida (mini-corpus legal, `bow_embed` determinista dim 64,
+`chunk_size=1000`, SQLite store, `top_k=5`, 4 queries doradas):**
+- Corpus: 1 documento de 9 745 chars; **52 preceptos** jerárquicos vs
+  **12 chunks planos**; spans dorados por offsets (mismo criterio de matching
+  para ambos: contención de offsets en el hit, justo para chunking plano).
+- **Recall@5 plano = 0.0000 · Recall@5 jerárquico = 1.0000 → +100.0 puntos**
+  (gate ≥ +20 pts).
+- Parent retrieval verificado: top-1 `unit="art. 68"`, `parent_text` contiene el
+  artículo 69 de la misma sección, `route` contiene "Título II";
+  `parent_retrieval=False` → `parent_text == ""`.
+- Suite completa: **87 passed, 2 skipped** en 6.47 s.

@@ -36,6 +36,25 @@ class RetrievedChunk:
     ranks: dict[str, int] = field(default_factory=dict)
     sources: list[str] = field(default_factory=list)
     entities: list[str] = field(default_factory=list)
+    # -- hierarchical / small-to-big metadata ---------------------------
+    unit: str = ""
+    level: str = "chunk"
+    start_offset: int = 0
+    end_offset: int = 0
+    parent_id: str = ""
+    parent_text: str = ""
+    parent_heading: str = ""
+    route: str = ""
+
+    @property
+    def expanded_text(self) -> str:
+        """Small-to-big: the parent section text when available, else the unit."""
+        return self.parent_text or self.text
+
+    @property
+    def label(self) -> str:
+        heading = self.parent_heading or self.route or self.heading
+        return heading or self.unit or f"chunk {self.index}"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +71,14 @@ class RetrievedChunk:
             "ranks": self.ranks,
             "sources": self.sources,
             "entities": self.entities,
+            "unit": self.unit,
+            "level": self.level,
+            "start_offset": self.start_offset,
+            "end_offset": self.end_offset,
+            "parent_id": self.parent_id,
+            "parent_text": self.parent_text,
+            "parent_heading": self.parent_heading,
+            "route": self.route,
         }
 
     def citation(self) -> Citation:
@@ -62,7 +89,12 @@ class RetrievedChunk:
             snippet=self.text[:280],
             score=self.fused_score,
             document_id=self.document_id,
-            metadata={"heading": self.heading, "index": self.index},
+            metadata={
+                "heading": self.heading,
+                "index": self.index,
+                "unit": self.unit,
+                "route": self.route,
+            },
         )
 
 
@@ -93,8 +125,8 @@ class RetrievalResult:
         blocks: list[str] = []
         used = 0
         for position, chunk in enumerate(self.chunks[:limit], start=1):
-            label = chunk.heading or f"chunk {chunk.index}"
-            body = chunk.text.strip()
+            label = chunk.label
+            body = chunk.expanded_text.strip()
             block = f"[{position}] {chunk.document_title} — {label}\n{body}"
             if used + len(block) > max_chars:
                 break
@@ -298,18 +330,36 @@ class HybridRetriever(Service):
             for doc in (self.documents.get(doc_id) for doc_id in document_ids if doc_id)
             if doc is not None
         }
+        parent_ids = sorted(
+            {
+                str((row.metadata or {}).get("parent_vector_id"))
+                for row in rows.values()
+                if (row.metadata or {}).get("parent_vector_id")
+            }
+        )
+        parents: dict[str, Any] = {}
+        use_parents = bool(getattr(self.config.retrieval, "parent_retrieval", True))
+        if parent_ids and use_parents:
+            parents = {
+                parent.vector_id: parent for parent in self.chunks.by_vector_ids(parent_ids)
+            }
         chunks: list[RetrievedChunk] = []
         for hit in fused:
             chunk_id = str(hit.get("chunk_id") or hit.get("id"))
             row = rows.get(chunk_id)
+            metadata = dict(row.metadata or {}) if row else {}
             document_id = int(hit.get("document_id") or (row.document_id if row else 0))
+            parent_id = str(metadata.get("parent_vector_id") or "")
+            parent = parents.get(parent_id) if parent_id else None
+            heading = str(row.heading if row else hit.get("heading") or "")
+            route = str(parent.heading) if parent is not None and parent.heading else heading
             chunks.append(
                 RetrievedChunk(
                     chunk_id=chunk_id,
                     document_id=document_id,
                     document_title=titles.get(document_id, ""),
                     index=int(row.index if row else hit.get("index") or 0),
-                    heading=str(row.heading if row else hit.get("heading") or ""),
+                    heading=heading,
                     text=row.text if row else str(hit.get("document") or ""),
                     vector_score=float(hit.get("vector_score") or 0.0),
                     graph_score=float(hit.get("graph_score") or 0.0),
@@ -318,6 +368,14 @@ class HybridRetriever(Service):
                     ranks=dict(hit.get("ranks") or {}),
                     sources=list(hit.get("sources") or []),
                     entities=[e for e in (hit.get("entities") or []) if e],
+                    unit=str(metadata.get("unit") or ""),
+                    level=str(metadata.get("level") or "chunk"),
+                    start_offset=int(metadata.get("start_offset") or 0),
+                    end_offset=int(metadata.get("end_offset") or 0),
+                    parent_id=parent_id,
+                    parent_text=str(parent.text) if parent is not None else "",
+                    parent_heading=str(parent.heading) if parent is not None else "",
+                    route=route,
                 )
             )
         return chunks

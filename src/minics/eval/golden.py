@@ -95,7 +95,7 @@ class GoldenSpan:
             hit_unit = hit_unit_label(hit)
             if units_match(hit_unit, self.unit) and self._doc_matches(hit):
                 return True
-        if self.start is not None and self.end is not None:
+        if self.start is not None and self.end is not None and self._doc_matches(hit):
             hit_start = hit.get("start_offset", hit.get("start"))
             hit_end = hit.get("end_offset", hit.get("end"))
             if hit_start is not None and hit_end is not None:

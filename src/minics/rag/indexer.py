@@ -14,7 +14,7 @@ from pathlib import Path
 from minics.core.utils import utcnow_iso
 from minics.domain.entities import DocumentChunk, DocumentStatus
 from minics.llm.client import embed_texts
-from minics.rag.chunking import Chunk, split_markdown
+from minics.rag.chunking import Chunk, Hierarchy, split_hierarchical, split_markdown
 from minics.services.base import NotFoundError, Service
 from minics.services.repositories import DocumentChunkRepository, DocumentRepository
 
@@ -28,6 +28,15 @@ def _noop(progress: Progress | None, value: float, message: str) -> None:
 
 def vector_id_for(document_id: int, index: int) -> str:
     return f"doc-{document_id}-chunk-{index}"
+
+
+def parent_vector_id_for(document_id: int, parent_key: str) -> str:
+    return f"doc-{document_id}-parent-{parent_key}"
+
+
+#: Parent (section) rows are stored in ``document_chunks`` with an index offset
+#: so they never collide with leaf indices within the same document.
+PARENT_INDEX_OFFSET = 100_000
 
 
 class DocumentIndexer(Service):
@@ -59,9 +68,21 @@ class DocumentIndexer(Service):
 
         settings = self.ctx.config.embedding
         _noop(progress, 0.05, "Splitting markdown")
-        chunks: list[Chunk] = split_markdown(
-            markdown, chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap
-        )
+        parents: list[Chunk] = []
+        if getattr(settings, "hierarchical_chunking", True):
+            hierarchy: Hierarchy = split_hierarchical(
+                markdown,
+                chunk_size=settings.chunk_size,
+                chunk_overlap=settings.chunk_overlap,
+            )
+            chunks: list[Chunk] = hierarchy.units
+            parents = hierarchy.parents
+        else:
+            chunks = split_markdown(
+                markdown,
+                chunk_size=settings.chunk_size,
+                chunk_overlap=settings.chunk_overlap,
+            )
         if not chunks:
             self.documents.set_status(
                 int(document.id), DocumentStatus.ERROR.value, error="No chunks produced"
@@ -74,15 +95,7 @@ class DocumentIndexer(Service):
         _noop(progress, 0.85, "Writing index")
         ids = [vector_id_for(int(document.id), chunk.index) for chunk in chunks]
         metadatas = [
-            {
-                "document_id": int(document.id),
-                "document_public_id": document.public_id,
-                "title": document.title,
-                "chunk_index": chunk.index,
-                "heading": chunk.heading,
-                "kind": document.kind,
-                "tags": ", ".join(document.tags),
-            }
+            self._leaf_metadata(document, chunk, parents)
             for chunk in chunks
         ]
 
@@ -94,7 +107,12 @@ class DocumentIndexer(Service):
             metadatas=metadatas,
         )
 
-        self._persist_chunks(document, chunks, ids)
+        leaf_pairs = [(chunk, ids[chunk.index]) for chunk in chunks]
+        parent_pairs = [
+            (parent, parent_vector_id_for(int(document.id), parent.key))
+            for parent in parents
+        ]
+        self._persist_chunks(document, leaf_pairs, parent_pairs)
         self.documents.set_status(
             int(document.id), DocumentStatus.READY.value, error="", chunk_count=len(chunks)
         )
@@ -103,10 +121,14 @@ class DocumentIndexer(Service):
             level="success",
             source=self.name,
             message=f"Indexed '{document.title}' ({len(chunks)} chunks)",
-            data={"document": document.public_id, "chunks": len(chunks)},
+            data={
+                "document": document.public_id,
+                "chunks": len(chunks),
+                "parents": len(parents),
+            },
         )
         _noop(progress, 1.0, "Indexed")
-        return {"document_id": int(document.id), "chunks": len(chunks)}
+        return {"document_id": int(document.id), "chunks": len(chunks), "parents": len(parents)}
 
     def remove_document(self, ref: int | str) -> None:
         document = self._document(ref)
@@ -169,22 +191,75 @@ class DocumentIndexer(Service):
                 )
         return vectors
 
-    def _persist_chunks(self, document, chunks: list[Chunk], ids: list[str]) -> None:
-        self.chunks.clear_for_document(int(document.id))
-        entities = [
-            DocumentChunk(
-                document_id=int(document.id),
-                index=chunk.index,
-                text=chunk.text,
-                tokens=chunk.tokens,
-                heading=chunk.heading,
-                vector_id=ids[chunk.index],
-                metadata=chunk.metadata,
-                created_at=utcnow_iso(),
-                updated_at=utcnow_iso(),
+    def _leaf_metadata(self, document, chunk: Chunk, parents: list[Chunk]) -> dict:
+        parent_keys = {parent.key: parent for parent in parents}
+        metadata = {
+            "document_id": int(document.id),
+            "document_public_id": document.public_id,
+            "title": document.title,
+            "chunk_index": chunk.index,
+            "heading": chunk.heading,
+            "kind": document.kind,
+            "tags": ", ".join(document.tags),
+            "unit": chunk.unit,
+            "level": chunk.level,
+            "start_offset": int(chunk.start),
+            "end_offset": int(chunk.end),
+        }
+        if chunk.parent_key and chunk.parent_key in parent_keys:
+            metadata["parent_vector_id"] = parent_vector_id_for(
+                int(document.id), chunk.parent_key
             )
-            for chunk in chunks
-        ]
+            metadata["parent_key"] = chunk.parent_key
+        return metadata
+
+    def _persist_chunks(
+        self,
+        document,
+        leaves: list[tuple[Chunk, str]],
+        parents: list[tuple[Chunk, str]],
+    ) -> None:
+        self.chunks.clear_for_document(int(document.id))
+        now = utcnow_iso()
+        entities: list[DocumentChunk] = []
+        for chunk, vector_id in leaves:
+            entities.append(
+                DocumentChunk(
+                    document_id=int(document.id),
+                    index=chunk.index,
+                    text=chunk.text,
+                    tokens=chunk.tokens,
+                    heading=chunk.heading,
+                    vector_id=vector_id,
+                    metadata=self._leaf_metadata(document, chunk, [p for p, _ in parents]),
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        for position, (parent, vector_id) in enumerate(parents):
+            metadata = dict(parent.metadata)
+            metadata.update(
+                {
+                    "is_parent": True,
+                    "level": parent.level,
+                    "parent_key": parent.key,
+                    "start_offset": int(parent.start),
+                    "end_offset": int(parent.end),
+                }
+            )
+            entities.append(
+                DocumentChunk(
+                    document_id=int(document.id),
+                    index=PARENT_INDEX_OFFSET + position,
+                    text=parent.text,
+                    tokens=parent.tokens,
+                    heading=parent.heading,
+                    vector_id=vector_id,
+                    metadata=metadata,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
 
         def _write(conn):
             for entity in entities:

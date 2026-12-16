@@ -8,13 +8,16 @@ re-indexing always clears the previous chunks for a document first.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from minics.core.utils import utcnow_iso
 from minics.domain.entities import DocumentChunk, DocumentStatus
 from minics.llm.client import embed_texts
 from minics.rag.chunking import Chunk, Hierarchy, split_hierarchical, split_markdown
+from minics.rag.contextual import contextualize_units
 from minics.services.base import NotFoundError, Service
 from minics.services.repositories import DocumentChunkRepository, DocumentRepository
 
@@ -129,6 +132,159 @@ class DocumentIndexer(Service):
         )
         _noop(progress, 1.0, "Indexed")
         return {"document_id": int(document.id), "chunks": len(chunks), "parents": len(parents)}
+
+    # -- contextual chunking (F3) ----------------------------------------
+    def contextualize_document(
+        self,
+        ref: int | str,
+        *,
+        llm=None,
+        batch_size: int | None = None,
+        force: bool = False,
+        progress: Progress | None = None,
+    ) -> dict:
+        """Prepend identity phrases and re-embed only the changed units.
+
+        Batched and incremental: unchanged units keep their stored vectors and
+        contextual text; only new/changed units are sent to the embedding model
+        in batches, upserted into the **same collection** with the same
+        model/dimension.  No full re-index and no delete of the document.
+        """
+        document = self._document(ref)
+        document_id = int(document.id)
+        rows = self.chunks.list_for_document(document_id)
+        leaves = [row for row in rows if not (row.metadata or {}).get("is_parent")]
+        parents = {
+            row.vector_id: row for row in rows if (row.metadata or {}).get("is_parent")
+        }
+        if not leaves:
+            return {
+                "document_id": document_id,
+                "units": 0,
+                "embedded": 0,
+                "reused": 0,
+                "batches": 0,
+                "contextualized": 0,
+            }
+
+        def source_hash(metadata: dict, text: str, unit: str, route: str) -> str:
+            payload = f"{document.title}|{route}|{unit}|{text}"
+            return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+
+        def unit_payload(row) -> dict:
+            metadata = dict(row.metadata or {})
+            parent = parents.get(str(metadata.get("parent_vector_id") or ""))
+            route = str(parent.heading) if parent is not None and parent.heading else row.heading
+            return {
+                "chunk_id": row.vector_id,
+                "text": row.text,
+                "unit": str(metadata.get("unit") or ""),
+                "heading": route,
+                "route": route,
+                "source_hash": source_hash(
+                    metadata, row.text, str(metadata.get("unit") or ""), route
+                ),
+            }
+
+        payloads = [unit_payload(row) for row in leaves]
+        pending: list[dict] = []
+        reused = 0
+        for row, payload in zip(leaves, payloads, strict=True):
+            metadata = dict(row.metadata or {})
+            already = (
+                not force
+                and metadata.get("contextual_source_hash") == payload["source_hash"]
+                and metadata.get("contextual_text")
+            )
+            if already:
+                reused += 1
+                payload["identity"] = str(metadata.get("contextual_prefix") or "")
+                payload["contextual_text"] = str(metadata.get("contextual_text") or "")
+                payload["fresh"] = False
+            else:
+                pending.append(payload)
+
+        if pending:
+            contextualized = contextualize_units(
+                {"title": document.title, "markdown": self._markdown(document)}, pending, llm
+            )
+            by_id = {item.chunk_id: item for item in contextualized}
+            for payload in pending:
+                item = by_id[payload["chunk_id"]]
+                payload["identity"] = item.identity
+                payload["contextual_text"] = item.contextual_text
+                payload["fresh"] = True
+
+        changed: list[tuple[Any, dict]] = []
+        for row, payload in zip(leaves, payloads, strict=True):
+            metadata = dict(row.metadata or {})
+            new_contextual = payload["contextual_text"]
+            if (
+                not force
+                and metadata.get("contextual_source_hash") == payload["source_hash"]
+                and metadata.get("contextual_text") == new_contextual
+            ):
+                continue
+            metadata["contextual_prefix"] = payload["identity"]
+            metadata["contextual_text"] = new_contextual
+            metadata["contextual_source_hash"] = payload["source_hash"]
+            row.metadata = metadata
+            self.chunks.update(row)
+            changed.append((row, metadata))
+
+        settings = self.ctx.config.embedding
+        size = max(1, int(batch_size or settings.batch_size))
+        batches = 0
+        for start in range(0, len(changed), size):
+            batch = changed[start : start + size]
+            texts = [metadata["contextual_text"] for _row, metadata in batch]
+            vectors = self._embed_texts_direct(texts)
+            ids = [row.vector_id for row, _metadata in batch]
+            self.store.upsert(
+                ids=ids,
+                embeddings=vectors,
+                documents=texts,
+                metadatas=[metadata for _row, metadata in batch],
+            )
+            batches += 1
+            _noop(progress, min(1.0, (start + len(batch)) / max(1, len(changed))), "Re-embedded")
+
+        self.ctx.bus.publish(
+            type="document.contextualized",
+            level="success",
+            source=self.name,
+            message=(
+                f"Contextualized '{document.title}' "
+                f"({len(changed)} re-embedded, {reused} reused)"
+            ),
+            data={"document": document.public_id, "embedded": len(changed)},
+        )
+        return {
+            "document_id": document_id,
+            "units": len(leaves),
+            "embedded": len(changed),
+            "reused": len(leaves) - len(changed),
+            "batches": batches,
+            "contextualized": len(pending),
+        }
+
+    def _embed_texts_direct(self, texts: list[str]) -> list[list[float]]:
+        """Embed a batch through the configured embedding endpoint."""
+        if not texts:
+            return []
+        vectors = embed_texts(texts, self.ctx.config)
+        settings = self.ctx.config.embedding
+        if vectors and settings.dimension and len(vectors[0]) != settings.dimension:
+            self.ctx.bus.publish(
+                type="embedding.dimension_mismatch",
+                level="warning",
+                source=self.name,
+                message=(
+                    f"Embedding size is {len(vectors[0])} but settings say "
+                    f"{settings.dimension}."
+                ),
+            )
+        return vectors
 
     def remove_document(self, ref: int | str) -> None:
         document = self._document(ref)

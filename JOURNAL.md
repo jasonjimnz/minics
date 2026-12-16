@@ -118,3 +118,52 @@ primera medición con spans sin recortar).
   artículo 69 de la misma sección, `route` contiene "Título II";
   `parent_retrieval=False` → `parent_text == ""`.
 - Suite completa: **87 passed, 2 skipped** en 6.47 s.
+
+---
+
+## F3 — Contextual chunking (MEJORAS §3)
+
+**Gate:** eval — fallo top-20 (% queries sin span dorado) mejorado vs F2
+(meta −40% relativo; medida real abajo).
+
+**Tests rojos primero:** `tests/test_contextual.py` (6 tests) → rojo
+(6 fallos: `ModuleNotFoundError env_client`, `contextualize_units` inexistente,
+`contextualize_document` inexistente).
+
+**Implementación:**
+- `llm/env_client.py`: settings por env `LLM_BASE_URL`, `LLM_API_KEY`,
+  `LLM_MODEL`, `LLM_TIMEOUT`, `LLM_EXTRA_HEADERS` (JSON) y `LLM_ACCOUNT_ID`
+  (→ cabecera `X-Account-Id`); `build_env_llm_client()` (SDK `openai` con
+  `default_headers`), `complete_with_env_llm()`, `has_env_llm()`. Secrets solo
+  por env; sin `LLM_BASE_URL` → `LLMError` accionable.
+- `rag/contextual.py`: `contextualize_units(doc, llm)` → frase de identidad por
+  unidad (prompt con `<documento>/<ruta>/<unidad>/<texto>`; admite callable,
+  `.complete()` o cliente OpenAI) + `fallback_identity()` determinista si no hay
+  LLM o falla; `ContextualizedUnit(chunk_id, identity, contextual_text, …)`.
+- `rag/indexer.py`: `DocumentIndexer.contextualize_document(ref, llm=None,
+  batch_size=None, force=False)` — incremental por hash de fuente
+  (`sha1(título|ruta|unidad|texto)`): reutiliza unidades sin cambios sin llamar
+  al LLM ni embeber; re-embebe SOLO lo cambiado en lotes (`embedding.batch_size`
+  o `batch_size`), upsert en la MISMA colección, mismos ids, sin borrar ni
+  re-indexar el documento; persiste `contextual_prefix`, `contextual_text`,
+  `contextual_source_hash` en `document_chunks.metadata`. Evento
+  `document.contextualized`.
+
+**Evidencia medida:**
+- Incremental/batching (3 unidades, `batch_size=2`): 1ª pasada `embedded=3`,
+  `reused=0`, `batches=2` (lotes [2,1]), `store.count()` y conjunto de ids
+  sin cambios; 2ª pasada `embedded=0`, `reused=3`, 0 llamadas a embed; tras
+  editar 1 unidad: `embedded=1`, `reused=2`, 1 lote de 1 texto.
+- Mock LLM capturado: prompts con `<documento>Ley 58/2003</documento>`, unidad
+  `art. 68` y texto del precepto; fallback verificado con `LLMError`.
+- Env client: headers `X-Account-Id: acc-42` y `X-Custom: yes` presentes en
+  `client._custom_headers`; `LLM_BASE_URL` ausente → `LLMError`.
+- **Gate top-20 (corpus legal: 6 leyes × 4 secciones × 5 artículos = 120
+  preceptos, 24 queries doradas por offsets, `bow_embed` dim 64, SQLite,
+  `k=20`):**
+  - F2 jerárquico sin contextualizar: **failure@20 = 0.2917** (7/24 queries
+    sin span dorado en top-20).
+  - F3 contextualizado (mock LLM, `batch_size=16`): **failure@20 = 0.0000**
+    (0/24).
+  - Mejora relativa: **−100%** (meta −40% relativo alcanzada).
+- Suite completa: **93 passed, 2 skipped** en 6.43 s.

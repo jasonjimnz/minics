@@ -174,6 +174,27 @@ class PgVectorStore(VectorBackend):
             "metadatas": [by_id[i][1] for i in ordered],
         }
 
+    def all_ids(self) -> list[str]:
+        rows = self._execute(
+            f"SELECT id FROM {self.table} WHERE collection = %s ORDER BY id",
+            (self.collection_name,),
+        )
+        return [str(row[0]) for row in rows]
+
+    def embeddings(self, ids: Sequence[str]) -> list[list[float]]:
+        if not ids:
+            return []
+        rows = self._execute(
+            f"SELECT id, embedding::text FROM {self.table} "
+            "WHERE collection = %s AND id = ANY(%s)",
+            (self.collection_name, list(ids)),
+        )
+        by_id: dict[str, list[float]] = {}
+        for row in rows:
+            raw = str(row[1] or "").strip().strip("[]")
+            by_id[str(row[0])] = [float(part) for part in raw.split(",") if part.strip()]
+        return [by_id[str(identifier)] for identifier in ids if str(identifier) in by_id]
+
     # -- writes ----------------------------------------------------------
     def upsert(
         self,

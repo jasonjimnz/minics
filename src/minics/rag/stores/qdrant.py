@@ -163,6 +163,52 @@ class QdrantVectorStore(VectorBackend):
             "metadatas": [by_id[i][1] for i in ordered],
         }
 
+    def all_ids(self) -> list[str]:
+        client = self.client
+        out: list[str] = []
+        offset: Any = None
+        while True:
+            if hasattr(client, "scroll"):
+                records, next_offset = client.scroll(
+                    collection_name=self.collection_name,
+                    limit=256,
+                    offset=offset,
+                    with_payload=True,
+                    with_vectors=False,
+                )
+            else:  # pragma: no cover - older clients
+                break
+            for record in records or []:
+                payload = _payload_of(record)
+                identifier = payload.get("_vector_id")
+                if identifier:
+                    out.append(str(identifier))
+            if not next_offset:
+                break
+            offset = next_offset
+        return sorted(out)
+
+    def embeddings(self, ids: Sequence[str]) -> list[list[float]]:
+        if not ids:
+            return []
+        points = self.client.retrieve(
+            collection_name=self.collection_name,
+            ids=[point_id(str(identifier)) for identifier in ids],
+            with_payload=True,
+            with_vectors=True,
+        )
+        by_id: dict[str, list[float]] = {}
+        for point in points or []:
+            payload = _payload_of(point)
+            identifier = str(payload.get("_vector_id") or getattr(point, "id", ""))
+            vector = (
+                point.get("vector")
+                if isinstance(point, dict)
+                else getattr(point, "vector", None)
+            )
+            by_id[identifier] = [float(value) for value in (vector or [])]
+        return [by_id[str(identifier)] for identifier in ids if str(identifier) in by_id]
+
     # -- writes ----------------------------------------------------------
     def upsert(
         self,

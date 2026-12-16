@@ -61,6 +61,12 @@ class VectorStore:
     def get(self, ids: Sequence[str]) -> dict[str, Any]:
         return self._backend.get(ids)
 
+    def all_ids(self) -> list[str]:
+        return self._backend.all_ids()
+
+    def embeddings(self, ids: Sequence[str]) -> list[list[float]]:
+        return self._backend.embeddings(ids)
+
     # -- writes ----------------------------------------------------------
     def upsert(
         self,

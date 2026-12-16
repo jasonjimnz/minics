@@ -57,6 +57,40 @@ from metadata / the first `# ` heading / the file stem.
 `split_text()` is the plain-text variant. Chunk sizes come from
 `embedding.chunk_size` / `chunk_overlap` (default 1000/150).
 
+### 2.1 Hierarchical chunking + parent retrieval
+
+`split_hierarchical(markdown, chunk_size, chunk_overlap)` returns a
+`Hierarchy(units, parents)`:
+
+- **document → section (h1..h4) → precept/chunk (leaf)**;
+- legal precepts (`Artículo 68`, `Art. 68`, `§ 3` — heading or plain line) are
+  first-class units: `Chunk.unit == "art. 68"`, `Chunk.level == "precept"`,
+  with the heading route in `heading` and exact `start`/`end` offsets;
+- the indexer embeds the **leaves** and persists section **parents** in
+  `document_chunks` (`vector_id = doc-{id}-parent-{key}`); every leaf carries
+  `parent_vector_id` in metadata;
+- **small-to-big**: `HybridRetriever` returns the matched leaf (`text`, `unit`,
+  offsets — the golden span for eval) plus `parent_text`, `parent_heading` and
+  `route`; `context_text()` renders the parent text with the route. Disable
+  with `retrieval.parent_retrieval = false`.
+
+Set `embedding.hierarchical_chunking = false` to use the flat splitter
+(`split_markdown`), kept for ablations and evaluation comparisons.
+
+### 2.2 Contextual chunking (`rag/contextual.py`)
+
+`contextualize_units(doc, llm)` prepends a short identity phrase to each unit
+(`Ley 58/2003 — Ley 58/2003 › Título II — art. 68`) before embedding; the LLM
+is any OpenAI-compatible endpoint configured by env (`LLM_BASE_URL`,
+`LLM_API_KEY`, `LLM_MODEL`, optional `LLM_ACCOUNT_ID` / `LLM_EXTRA_HEADERS`),
+with a deterministic metadata fallback if no LLM answers.
+
+`DocumentIndexer.contextualize_document(ref, llm=None, batch_size=None)` is
+**batched and incremental**: units are keyed by `sha1(título|ruta|unidad|texto)`;
+unchanged units keep their stored vector, only new/changed units are
+re-embedded in batches into the **same collection** (same model/dimension, no
+document delete, no full re-index).
+
 ## 3. Entity extraction (`rag/entities.py`)
 
 The graph needs stable **topology**, not perfect NLP — so extraction is cheap
@@ -119,6 +153,8 @@ expansion when short.
   Chroma — the model, dimension and batching stay under its own config.
 - `upsert(ids, embeddings, documents, metadatas)` sanitises metadata to
   scalars (lists become comma-joined strings).
+- Backends: `chroma` (default), `sqlite`, `qdrant`, `pgvector` — see
+  [Vector store backends & migration](migration-stores.md).
 - `query(embedding, n_results, where)` returns hits with
   `score = max(0, 1 - distance)`; `delete_document(document_id)` uses the
   `document_id` metadata filter; `reset()` drops the collection.
@@ -145,6 +181,24 @@ expansion when short.
 
 `remove_document()` clears both stores; `reindex_all()` loops documents,
 publishing `document.index_failed` warnings for stragglers.
+
+### 6.1 Incremental indexing
+
+`DocumentIndexer.incremental_index(contextual=False, llm=None, batch_size=None)`
+(content hash = `sha256(chunking settings + markdown)` stored in
+`documents.metadata["index_hash"]`):
+
+- unchanged documents are skipped entirely (no chunking, no embeddings);
+- changed documents reuse units whose text/unit are unchanged and keep their
+  stored vectors; only new/changed units are embedded (and contextualized when
+  `contextual=True` with `llm`);
+- units removed from a document are deleted from the vector store
+  (`deleted_units`), `documents.delete()` also clears the document's vectors,
+  chunks and graph nodes;
+- the resulting vectors are identical to a full batch rebuild (property tested
+  on a 1K-document corpus) and the work is O(delta).
+
+CLI: `minics reindex --incremental`.
 
 ## 7. Fusion (`rag/fusion.py`)
 

@@ -92,6 +92,22 @@ class ChromaVectorStore(VectorBackend):
             return {"ids": [], "documents": [], "metadatas": []}
         return dict(self.collection.get(ids=list(ids)))
 
+    def all_ids(self) -> list[str]:
+        return [str(identifier) for identifier in (self.collection.get().get("ids") or [])]
+
+    def embeddings(self, ids: Sequence[str]) -> list[list[float]]:
+        if not ids:
+            return []
+        result = self.collection.get(ids=list(ids), include=["embeddings"])
+        got_ids = [str(identifier) for identifier in (result.get("ids") or [])]
+        raw_vectors = result.get("embeddings")
+        vectors = list(raw_vectors) if raw_vectors is not None else []
+        by_id = {
+            identifier: [float(value) for value in vector]
+            for identifier, vector in zip(got_ids, vectors, strict=False)
+        }
+        return [by_id[str(identifier)] for identifier in ids if str(identifier) in by_id]
+
     # -- writes ----------------------------------------------------------
     def upsert(
         self,

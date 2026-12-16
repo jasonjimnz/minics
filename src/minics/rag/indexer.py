@@ -133,6 +133,315 @@ class DocumentIndexer(Service):
         _noop(progress, 1.0, "Indexed")
         return {"document_id": int(document.id), "chunks": len(chunks), "parents": len(parents)}
 
+    # -- incremental indexing (F4) ---------------------------------------
+    def _content_hash(self, markdown: str) -> str:
+        settings = self.ctx.config.embedding
+        payload = (
+            f"{settings.chunk_size}|{settings.chunk_overlap}|"
+            f"{bool(getattr(settings, 'hierarchical_chunking', True))}|{markdown}"
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def _chunk_document(self, markdown: str) -> tuple[list[Chunk], list[Chunk]]:
+        settings = self.ctx.config.embedding
+        if getattr(settings, "hierarchical_chunking", True):
+            hierarchy: Hierarchy = split_hierarchical(
+                markdown,
+                chunk_size=settings.chunk_size,
+                chunk_overlap=settings.chunk_overlap,
+            )
+            return hierarchy.units, hierarchy.parents
+        return (
+            split_markdown(
+                markdown,
+                chunk_size=settings.chunk_size,
+                chunk_overlap=settings.chunk_overlap,
+            ),
+            [],
+        )
+
+    def _write_rows(self, document, rows: list[DocumentChunk]) -> None:
+        doc_id = int(document.id)
+        self.chunks.clear_for_document(doc_id)
+
+        def _write(conn):
+            for entity in rows:
+                row = self.chunks.to_row(entity)
+                columns = list(row)
+                placeholders = ", ".join("?" for _ in columns)
+                conn.execute(
+                    f"INSERT INTO document_chunks ({', '.join(columns)}) "
+                    f"VALUES ({placeholders})",
+                    tuple(row[column] for column in columns),
+                )
+
+        self.db.transaction(_write)
+
+    def incremental_index(
+        self,
+        *,
+        llm=None,
+        batch_size: int | None = None,
+        contextual: bool = False,
+        force: bool = False,
+        progress: Progress | None = None,
+    ) -> dict:
+        """Sync the index with the document library by content hash.
+
+        Documents whose content hash (markdown + chunking settings) is unchanged
+        are skipped entirely.  For changed documents only new/changed units are
+        embedded (in batches, optionally contextualized with F3); reused units
+        keep their stored vectors, and stale vectors are deleted.  Vectors for
+        the resulting corpus are identical to a full batch rebuild.
+        """
+        settings = self.ctx.config.embedding
+        size = max(1, int(batch_size or settings.batch_size))
+        documents = self.documents.list()
+        stats = {
+            "documents": len(documents),
+            "changed_docs": 0,
+            "unchanged_docs": 0,
+            "total_units": 0,
+            "embedded_units": 0,
+            "reused_units": 0,
+            "deleted_units": 0,
+            "batches": 0,
+            "contextual": bool(contextual),
+        }
+
+        for position, document in enumerate(documents, start=1):
+            _noop(progress, (position - 1) / max(1, len(documents)), f"Sync {document.title}")
+            doc_id = int(document.id)
+            markdown = self._markdown(document)
+            if not markdown.strip():
+                self.documents.set_status(
+                    doc_id, DocumentStatus.ERROR.value, error="Document has no text"
+                )
+                continue
+            content_hash = self._content_hash(markdown)
+            metadata = dict(document.metadata or {})
+            existing_rows = self.chunks.list_for_document(doc_id)
+            existing_leaves = [
+                row for row in existing_rows if not (row.metadata or {}).get("is_parent")
+            ]
+            existing_parents = [
+                row for row in existing_rows if (row.metadata or {}).get("is_parent")
+            ]
+            already_contextualized = all(
+                (row.metadata or {}).get("contextual_text") for row in existing_leaves
+            )
+            if (
+                not force
+                and metadata.get("index_hash") == content_hash
+                and existing_leaves
+                and len(self.store.exists([row.vector_id for row in existing_leaves]))
+                == len(existing_leaves)
+                and (not contextual or already_contextualized)
+            ):
+                stats["unchanged_docs"] += 1
+                stats["total_units"] += len(existing_leaves)
+                stats["reused_units"] += len(existing_leaves)
+                continue
+
+            leaves, parents = self._chunk_document(markdown)
+            if not leaves:
+                self.documents.set_status(
+                    doc_id, DocumentStatus.ERROR.value, error="No chunks produced"
+                )
+                continue
+            stats["changed_docs"] += 1
+            stats["total_units"] += len(leaves)
+            parent_map = {parent.key: parent for parent in parents}
+            existing_by_id = {row.vector_id: row for row in existing_leaves}
+            candidate_ids = [vector_id_for(doc_id, chunk.index) for chunk in leaves]
+            present = set(self.store.exists(candidate_ids))
+            new_ids = set(candidate_ids)
+
+            now = utcnow_iso()
+            rows: list[DocumentChunk] = []
+            pending: list[dict] = []
+            reused = 0
+            for chunk, vector_id in zip(leaves, candidate_ids, strict=True):
+                old = existing_by_id.get(vector_id)
+                old_meta = dict(old.metadata or {}) if old is not None else {}
+                chroma_meta = self._leaf_metadata(document, chunk, parents)
+                parent = parent_map.get(chunk.parent_key)
+                route = parent.heading if parent is not None and parent.heading else chunk.heading
+                source_hash = hashlib.sha1(
+                    f"{document.title}|{route}|{chunk.unit}|{chunk.text}".encode()
+                ).hexdigest()
+                reusable = (
+                    not force
+                    and old is not None
+                    and old.text == chunk.text
+                    and str(old_meta.get("unit") or "") == chunk.unit
+                    and vector_id in present
+                )
+                preserved: dict = {}
+                embed_text = chunk.text
+                if reusable and contextual and not old_meta.get("contextual_text"):
+                    reusable = False
+                if reusable and contextual and old_meta.get("contextual_text"):
+                    if old_meta.get("contextual_source_hash") == source_hash:
+                        preserved = {
+                            "contextual_prefix": old_meta.get("contextual_prefix", ""),
+                            "contextual_text": old_meta.get("contextual_text", ""),
+                            "contextual_source_hash": source_hash,
+                        }
+                        embed_text = str(old_meta.get("contextual_text") or chunk.text)
+                    else:
+                        reusable = False
+                if reusable and not contextual and old_meta.get("contextual_text"):
+                    if old_meta.get("contextual_source_hash") == source_hash:
+                        # text unchanged but identity inputs changed: keep the
+                        # stored contextualization (safe) unless re-contextualizing
+                        preserved = {
+                            "contextual_prefix": old_meta.get("contextual_prefix", ""),
+                            "contextual_text": old_meta.get("contextual_text", ""),
+                            "contextual_source_hash": old_meta.get("contextual_source_hash", ""),
+                        }
+                        embed_text = str(old_meta.get("contextual_text") or chunk.text)
+                if reusable:
+                    reused += 1
+                    chroma_meta.update(preserved)
+                    rows.append(
+                        DocumentChunk(
+                            document_id=doc_id,
+                            index=chunk.index,
+                            text=chunk.text,
+                            tokens=chunk.tokens,
+                            heading=chunk.heading,
+                            vector_id=vector_id,
+                            metadata=chroma_meta,
+                            created_at=old.created_at if old is not None else now,
+                            updated_at=now,
+                        )
+                    )
+                    continue
+                pending.append(
+                    {
+                        "vector_id": vector_id,
+                        "chunk": chunk,
+                        "chroma_meta": chroma_meta,
+                        "embed_text": embed_text,
+                        "source_hash": source_hash,
+                    }
+                )
+
+            if pending and contextual:
+                contextualized = contextualize_units(
+                    {"title": document.title, "markdown": markdown},
+                    [
+                        {
+                            "chunk_id": item["vector_id"],
+                            "text": item["chunk"].text,
+                            "unit": item["chunk"].unit,
+                            "heading": item["chunk"].heading,
+                            "route": item["chroma_meta"].get("heading", ""),
+                        }
+                        for item in pending
+                    ],
+                    llm,
+                )
+                by_id = {item.chunk_id: item for item in contextualized}
+                for item in pending:
+                    produced = by_id[item["vector_id"]]
+                    item["chroma_meta"]["contextual_prefix"] = produced.identity
+                    item["chroma_meta"]["contextual_text"] = produced.contextual_text
+                    item["chroma_meta"]["contextual_source_hash"] = item["source_hash"]
+                    item["embed_text"] = produced.contextual_text
+
+            # Embed and upsert only the pending (new/changed) units, in batches.
+            for start in range(0, len(pending), size):
+                batch = pending[start : start + size]
+                texts = [item["embed_text"] for item in batch]
+                vectors = self._embed_batch(texts)
+                self.store.upsert(
+                    ids=[item["vector_id"] for item in batch],
+                    embeddings=vectors,
+                    documents=texts,
+                    metadatas=[item["chroma_meta"] for item in batch],
+                )
+                stats["batches"] += 1
+                stats["embedded_units"] += len(batch)
+
+            for item in pending:
+                chunk = item["chunk"]
+                rows.append(
+                    DocumentChunk(
+                        document_id=doc_id,
+                        index=chunk.index,
+                        text=chunk.text,
+                        tokens=chunk.tokens,
+                        heading=chunk.heading,
+                        vector_id=item["vector_id"],
+                        metadata=item["chroma_meta"],
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+            rows.sort(key=lambda row: row.index)
+
+            # Delete stale vectors (removed units) for this document.
+            stale = [row.vector_id for row in existing_leaves if row.vector_id not in new_ids]
+            if stale:
+                self.store.delete(ids=stale)
+                stats["deleted_units"] += len(stale)
+            stale_parents = [
+                row.vector_id
+                for row in existing_parents
+                if row.vector_id
+                not in {parent_vector_id_for(doc_id, parent.key) for parent in parents}
+            ]
+            if stale_parents:
+                self.store.delete(ids=stale_parents)
+
+            for position_parent, parent in enumerate(parents):
+                parent_meta = dict(parent.metadata)
+                parent_meta.update(
+                    {
+                        "is_parent": True,
+                        "level": parent.level,
+                        "parent_key": parent.key,
+                        "start_offset": int(parent.start),
+                        "end_offset": int(parent.end),
+                    }
+                )
+                rows.append(
+                    DocumentChunk(
+                        document_id=doc_id,
+                        index=PARENT_INDEX_OFFSET + position_parent,
+                        text=parent.text,
+                        tokens=parent.tokens,
+                        heading=parent.heading,
+                        vector_id=parent_vector_id_for(doc_id, parent.key),
+                        metadata=parent_meta,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+
+            self._write_rows(document, rows)
+            metadata["index_hash"] = content_hash
+            metadata["indexed_units"] = len(leaves)
+            document.metadata = metadata
+            document.status = DocumentStatus.READY
+            document.error = ""
+            document.chunk_count = len(leaves)
+            document.updated_at = now
+            self.documents.update(document)
+            stats["reused_units"] += reused
+
+        # Deduplicate counters: reused_units counts unchanged docs + reused
+        # units inside changed docs; embedded_units counts new/changed ones.
+        _noop(progress, 1.0, "Index synced")
+        return stats
+
+    def _embed_batch(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        return embed_texts(texts, self.ctx.config)
+
     # -- contextual chunking (F3) ----------------------------------------
     def contextualize_document(
         self,

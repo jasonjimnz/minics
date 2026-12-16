@@ -55,6 +55,12 @@ class VectorBackend(ABC):
     @abstractmethod
     def get(self, ids: Sequence[str]) -> dict[str, Any]: ...
 
+    @abstractmethod
+    def all_ids(self) -> list[str]: ...
+
+    @abstractmethod
+    def embeddings(self, ids: Sequence[str]) -> list[list[float]]: ...
+
     # -- writes ----------------------------------------------------------
     @abstractmethod
     def upsert(

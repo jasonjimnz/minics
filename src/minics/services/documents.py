@@ -247,6 +247,23 @@ class DocumentService(Service):
 
     def delete(self, ref: int | str) -> bool:
         document = self.get(ref)
+        document_id = int(document.id)
+        # Clear derived index entries (vectors, chunks, graph) so a deleted
+        # document leaves no orphan vectors behind.
+        try:
+            self.ctx.vectorstore.delete_document(document_id)
+        except Exception:  # noqa: BLE001 - best effort cleanup
+            pass
+        try:
+            self.chunks.clear_for_document(document_id)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            graph = self.ctx.graph
+            if graph.is_available():
+                graph.delete_document(document_id)
+        except Exception:  # noqa: BLE001
+            pass
         for path in (document.original_path, document.markdown_path):
             if path and Path(path).exists():
                 Path(path).unlink()

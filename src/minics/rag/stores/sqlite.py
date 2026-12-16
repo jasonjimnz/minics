@@ -117,6 +117,32 @@ class SQLiteVectorStore(VectorBackend):
             "metadatas": [json_loads(row["metadata"], {}) for row in ordered],
         }
 
+    def all_ids(self) -> list[str]:
+        with self._lock:
+            rows = self.connection.execute(
+                "SELECT id FROM vectors WHERE collection = ? ORDER BY id",
+                (self.collection_name,),
+            ).fetchall()
+        return [row["id"] for row in rows]
+
+    def embeddings(self, ids: Sequence[str]) -> list[list[float]]:
+        if not ids:
+            return []
+        wanted = list(ids)
+        placeholders = ", ".join("?" for _ in wanted)
+        with self._lock:
+            rows = self.connection.execute(
+                f"SELECT id, embedding FROM vectors "
+                f"WHERE collection = ? AND id IN ({placeholders})",
+                (self.collection_name, *wanted),
+            ).fetchall()
+        by_id = {row["id"]: json_loads(row["embedding"], []) for row in rows}
+        return [
+            [float(v) for v in by_id[identifier]]
+            for identifier in wanted
+            if identifier in by_id
+        ]
+
     # -- writes ----------------------------------------------------------
     def upsert(
         self,

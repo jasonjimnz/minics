@@ -167,3 +167,54 @@ primera medición con spans sin recortar).
     (0/24).
   - Mejora relativa: **−100%** (meta −40% relativo alcanzada).
 - Suite completa: **93 passed, 2 skipped** en 6.43 s.
+
+---
+
+## F4 — Indexación incremental (MEJORAS §4)
+
+**Gate:** índice incremental (subconjunto 1K docs de test) produce vectores
+idénticos al batch; tiempo O(delta) medido.
+
+**Tests rojos primero:** `tests/test_incremental.py` (3 tests) → rojo
+(`DocumentIndexer` sin `incremental_index`, store sin `all_ids`/`embeddings`).
+
+**Implementación:**
+- `rag/stores/*` + `VectorStore`: API extendida `all_ids()` y `embeddings(ids)`
+  en los 4 backends (necesaria para verificar paridad de vectores; aditiva,
+  backward-compatible).
+- `rag/indexer.py`: `DocumentIndexer.incremental_index(contextual=False,
+  llm=None, batch_size=None, force=False)`:
+  - hash de contenido por documento `sha256(chunk_size|chunk_overlap|
+    hierarchical_chunking|markdown)` en `documents.metadata["index_hash"]`;
+  - documento sin cambios → se salta por completo (0 chunking, 0 embeddings);
+  - documento cambiado → reutiliza unidades con mismo texto/unidad y vector
+    presente (conserva su vector y su contextualización F3 si el hash de fuente
+    `sha1(título|ruta|unidad|texto)` coincide); embebe SOLO nuevas/cambiadas en
+    lotes; borra del store los ids obsoletos (`deleted_units`); reescribe filas
+    SQLite (hojas + padres) en una transacción; actualiza `index_hash`.
+- `services/documents.py`: `delete()` limpia vectores + chunks + grafo del
+  documento (sin vectores huérfanos).
+- `cli.py`: `minics reindex --incremental`.
+- `docs/rag.md`: secciones de chunking jerárquico/parent retrieval, contextual
+  chunking e indexación incremental.
+
+**Evidencia medida:**
+- Delta pequeño (6 docs, 2 unidades/doc): 1ª pasada `embedded=12`; 2ª pasada
+  0 embeddings / 12 reutilizadas; tras editar 1 doc (2→1 unidades), añadir 1 y
+  borrar 1: `changed_docs=2`, `embedded_units=3` (1 nueva + 2 del doc nuevo),
+  `deleted_units=1`, `reused_units=8`, 3 textos embebidos; vectores por unidad
+  (clave título+chunk_index+offset, `round 9`) idénticos a rebuild batch completo.
+- Contextual incremental: `contextual=True` → 3/3 embebidas; 2ª pasada 0
+  embebidas / 0 textos; editar 1 doc → 1 embebida; documentos contextualizados
+  de unidades intactas conservados en el store.
+- **Gate 1K docs** (1000 docs × 1 precepto, `bow_embed` dim 32, store SQLite,
+  medición `time.perf_counter`):
+  - Batch rebuild: **5 694.6 ms** (1000 unidades, 1000 llamadas embed).
+  - Incremental 1ª pasada (todo nuevo): **1 639.0 ms** (mismos 1000 vectores,
+    idénticos al batch).
+  - Incremental delta (5 docs editados + 5 añadidos + 5 borrados):
+    **64.6 ms**, **10 unidades embebidas / 1000** (1.0 % del batch), 10 textos
+    embed; vectores finales por unidad idénticos al rebuild batch del corpus final
+    (1000 unidades, comparación exacta por clave título+índice+offset); delta
+    88× más rápido que el batch en esta medición.
+- Suite completa: **96 passed, 2 skipped** en 15.75 s.

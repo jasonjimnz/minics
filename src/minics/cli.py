@@ -521,6 +521,13 @@ def cmd_reindex(args: argparse.Namespace) -> int:
     """Re-index every document for the vector store and graph."""
     ctx = _ctx(args)
     ctx.ensure_ready()
+    if getattr(args, "incremental", False):
+        result = ctx.indexer.incremental_index()
+        if ctx.graph.is_available():
+            result["graph"] = ctx.graph_indexer.reindex_all()
+        _print(result)
+        ctx.close()
+        return 0
     result = ctx.indexer.reindex_all()
     if ctx.graph.is_available():
         result["graph"] = ctx.graph_indexer.reindex_all()
@@ -724,7 +731,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Save a Pi project-trust decision so Pi loads ./.agents/skills (recommended for Pi).",
     )
 
-    add("reindex", cmd_reindex, "Re-index all documents.")
+    sp = add("reindex", cmd_reindex, "Re-index all documents.")
+    sp.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Only re-embed documents/units whose content hash changed.",
+    )
 
     sp = add("export", cmd_export, "Export a collection.")
     sp.add_argument("collection")

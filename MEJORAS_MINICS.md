@@ -1,0 +1,141 @@
+# MEJORAS_MINICS — Plan de mejoras de la librería MiniCS (draft 2026-12-16)
+
+Documento de planificación (SIN implementar). Se commitea en `jason/minics` al
+cerrar el ciclo Gitea P0+P1 (F3/F4) para no mezclarlo con el sync de ese ciclo.
+Base: release 0.6.0 (contrato RRF público, diagnostics por canal, pool rerank por
+consulta) + código actual (`src/minics/rag/*`, `src/minics/proxy/*`, `server/api/*`).
+Objetivo: que MiniCS sea un framework RAG autocontenido, medible y reutilizable
+(TynessLegal, Social Tyness y futuras apps sin duplicar piezas).
+
+## 1. `minics.eval` — harness embebido
+- Spans dorados (id de unidad + offsets o `doc_id+unit`), métricas: span
+  Recall@k / Precision@k, % citas válidas, honesty (preguntas fuera de corpus),
+  latencia (TTFB/total), tokens de contexto.
+- API: `EvalSuite(golden, retriever).run() -> EvalReport` (JSON), snapshot de
+  baseline (2 runs, delta=0) y gate de regresión vs baseline guardado.
+- **Gate:** suite corre contra stores fake de los tests propios; el harness P0 de
+  TynessLegal pasa a ser *consumidor* del módulo (sin duplicar la lógica de métricas).
+
+## 2. Chunking jerárquico + parent retrieval
+- Estructura-aware (headings/sections): documento → sección → precepto/chunk.
+- Small-to-big: recuperar la unidad pequeña, devolver el padre con su ruta.
+- Derecho: el precepto como unidad de primera clase (es el span dorado del eval).
+- **Gate:** eval — Recall@5 a nivel de precepto ≥ chunking plano +20 pts.
+
+## 3. Contextual chunking (Anthropic Contextual Retrieval)
+- `contextualize_units(doc, llm)`: anteponer la frase de identidad
+  ("LGT 58/2003 — T.I/II/3 — art. 68 — prescripción de la deuda tributaria").
+- Re-embeddeado **por lotes e incremental** (misma colección, mismo modelo/dimensión);
+  nunca re-índex masivo en caliente.
+- **Gate:** eval — fallo top-20 (% queries sin span dorado) −40% relativo
+  (referencia Anthropic: 5.7% → 1.9% con contextual+BM25+rerank).
+
+## 4. Indexación incremental
+- Upsert/borrar por hash de contenido del documento; delta vs rebuild total;
+  re-embeddear solo lo cambiado (con el 3, solo las unidades contextualizadas nuevas).
+- **Gate:** índice incremental (subconjunto 1K docs) produce vectores idénticos al
+  batch (test); tiempo O(delta) medido en JOURNAL.
+
+## 5. Multi-store unificado (paridad local/prod)
+- `VectorStore` con backends: ChromaDB / Qdrant / pgvector (+ SQLite para tests).
+- Tests de propiedad: mismo corpus ⇒ mismo top-k en los 3 backends (la paridad de
+  FUSIÓN ya existe desde 0.6.0; extender al pipeline completo: chunk→embed→retrieve).
+- **Gate:** property tests verdes en los 3 backends; docs de migración local→prod.
+
+## 6. Proxy de grounding (gateway RAG OpenAI-compatible) — SPECIFICADO POR EL USUARIO
+**Objetivo:** el proxy sirve como pasarela de API: los clientes hablan OpenAI
+standard contra él, y él (a) llama al **LLM cloud OpenAI-compatible** configurado,
+(b) **recoge la información del sistema** (stores locales vía HybridRetriever:
+5 canales RRF + rerank de 0.6.0), (c) devuelve la **respuesta con grounding y las
+fuentes obtenidas**.
+
+### 6.1. Contrato
+- `POST /v1/chat/completions` — superficie OpenAI inalterada + bloque opcional:
+  ```json
+  "rag": {"collection": "corpus", "top_k": 12, "rerank": true,
+          "max_context": 24000, "grounding": "strict"}
+  ```
+- Respuesta: objeto OpenAI estándar + extensión:
+  ```json
+  "grounding": {
+    "applied": true,
+    "sources": [{"id": "doc-123", "title": "Ley 58/2003 (LGT)",
+                 "unit": "art. 68", "score": 0.83,
+                 "snippet": "…", "channels": ["vector","fts"]}],
+    "context_tokens": 4200
+  }
+  ```
+- **Streaming (SSE):** `grounding` viaja en el primer chunk (`role: assistant`,
+  delta vacío) para que el cliente lo tenga antes del final; documentar en el
+  contrato y testearlo.
+- **LLM cloud OpenAI-compatible:** `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` +
+  cabeceras extra configurables (p. ej. `X-Account-Id` para Qdiv0). El proxy es el
+  único custodio de la key; los clientes solo se autentican contra el proxy.
+- **Autenticación del proxy:** Bearer API key propia (cada servicio del lab tiene
+  su key); cuotas por cliente (fase opcional).
+
+### 6.2. Modos de grounding
+- `strict` (default): responder **solo** con el contexto recuperado; si no hay
+  contexto relevante → "no hay información en el sistema" + candidatos
+  (honesty; nunca inventar).
+- `hybrid`: contexto + conocimiento paramétrico; las fuentes separan lo groundeado
+  de lo no groundeado en `grounding.sources` (campo `grounded: false`).
+
+### 6.3. Mecánica (retrieval → LLM → acciones)
+- El flujo es **retrieval manda la información al LLM para que haga las acciones
+  necesarias**: el proxy inyecta en el prompt del LLM cloud el contexto recuperado
+  con todo lo que necesita para actuar:
+  1. Bloques de contexto **numerados** con el **texto íntegro de la unidad**
+     (precepto/chunk, no solo snippet) + metadatos de acción: documento, unidad
+     (artículo/§), estado de vigencia, score, canales.
+  2. Instrucciones: responder usando solo el contexto (modo strict), citar por ID
+     ([1], [2]), y si no hay soporte → declarar "no hay información en el sistema"
+     + presentar los candidatos recuperados (el LLM decide la acción según lo que
+     vio, no un post-proceso externo).
+  3. La respuesta del LLM incluye las citas; el proxy las parsea para construir
+     `grounding.sources[]` (los snippets van en la metadata de respuesta; el prompt
+     llevaba el texto completo). Si el modelo no cita → `applied: false`.
+- Fallbacks: LLM cloud caído → 502 con motivo (NUNCA inventar respuesta);
+  retrieval caído → prompt sin contexto, LLM actúa con lo que tenga y
+  `applied: false` + motivo.
+
+### 6.4. Fases
+- G1: contrato + client cloud OpenAI-compatible (headers extra) + retrieval con
+  HybridRetriever sobre los stores configurados.
+- G2: grounding strict + parseo de citas + `grounding.sources` en respuesta.
+- G3: streaming SSE con grounding.
+- G4: tests (mock LLM + store real de test), docs y ejemplos (curl + SDK OpenAI).
+- **Gates:** (1) respuesta real con ≥1 fuente contra LLM cloud;
+  (2) pregunta fuera de corpus → honesty sin fuentes inventadas;
+  (3) cliente SDK OpenAI funciona SIN cambios de código (backward-compat);
+  (4) TTFB <2 s y total <20 s en consulta simple (medido en JOURNAL).
+
+## 7. Observabilidad embebida
+- Spans OTel: retrieval por canal, fusión, rerank, generación; attributes
+  (n_candidatos, k, pesos, latencia, motivo de degradación — ya existen en 0.6.0).
+- OTLP standard → Phoenix (el lab ya lo sirve); off por defecto, activable por env.
+- **Gate:** una query completa muestra jerarquía completa de spans en Phoenix.
+
+## 8. Semver público + deprecaciones
+- API pública declarada: `minics.rag`, `minics.eval`, `minics.proxy`;
+  deprecación con aviso ≥2 minors; CHANGELOG con guías de migración.
+- **Gate:** test de compatibilidad contra el minor anterior en CI.
+
+## 9. Cache semántica (opcional)
+- Clave = hash(query + collection + top_k + grounding); TTL configurable;
+  invalidación por cambio de índice (versión del índice en la clave).
+- **Gate:** segunda query idéntica <50 ms; test de frescura (no sirve contexto
+  de índice anterior).
+
+## 10. Secuencia recomendada
+`1 eval → 5 multi-store → 2 jerárquico → 3 contextual → 6 proxy grounding
+(G1–G4) → 4 incremental → 7 observabilidad → 8 semver → (9 cache opcional)`.
+Racional: eval primero (todo lo que viene se mide contra él); proxy después de
+eval+multi-store (necesita retrieval estable y medible); incremental después de
+contextualización (re-embeddear delta, no todo).
+
+## 11. Invariantes
+- Backward-compat de API pública (semver); core sin dependencias de terceros
+  obligatorias (el proxy usa solo HTTP + el client OpenAI-compatible);
+  secrets por env; la única salida del lab es la llamada al LLM cloud configurado
+  en el proxy (el retrieval nunca sale de la red local).

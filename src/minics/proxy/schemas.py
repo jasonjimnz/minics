@@ -24,6 +24,19 @@ class MinicsOptions(BaseModel):
     max_context_chars: int = Field(default=8000, ge=200, le=200_000)
 
 
+class RagOptions(BaseModel):
+    """Per-request grounding options (top-level ``rag`` body field)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    collection: str | None = None
+    top_k: int = Field(default=12, ge=1, le=100)
+    rerank: bool | None = None
+    max_context: int = Field(default=24000, ge=200, le=1_000_000)
+    grounding: Literal["strict", "hybrid"] = "strict"
+    document_ids: list[int] | None = None
+
+
 class ChatMessage(BaseModel):
     """OpenAI chat message (content kept permissive for multimodal parts)."""
 
@@ -49,6 +62,8 @@ class ChatCompletionRequest(BaseModel):
     user: str | None = None
     #: MiniCS extension — grounding/retrieval options for this request.
     minics: MinicsOptions | None = None
+    #: Grounding contract option block (``strict`` / ``hybrid`` + retrieval knobs).
+    rag: RagOptions | None = None
 
 
 class ModelObject(BaseModel):

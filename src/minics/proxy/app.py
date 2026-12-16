@@ -1,53 +1,60 @@
 """FastAPI proxy that exposes MiniCS retrieval-augmented chat as an
-OpenAI-compatible API.
+OpenAI-compatible API (grounding gateway).
 
-Request flow for ``POST /v1/chat/completions``:
+Two grounding surfaces, both OpenAI-compatible:
 
-    client ──► /v1/chat/completions
-                 │ 1. extract the last user message as the query
-                 │ 2. hybrid retrieval (vector + graph [+ rerank])  ◄─ MiniCS index
-                 │ 3. inject the retrieved context as grounding
-                 │ 4. forward to the configured LLM endpoint
-                 ▼
-              OpenAI-shaped response + ``minics`` metadata block
+* **Grounding contract (``"rag"`` block)** — the gateway contract:
+  ``{"rag": {"collection", "top_k", "rerank", "max_context",
+  "grounding": "strict"|"hybrid"}}``.  Retrieval runs first over the configured
+  stores; numbered context blocks with the full unit text + action metadata are
+  injected into the cloud LLM prompt (``LLM_BASE_URL``/``LLM_API_KEY``/
+  ``LLM_MODEL`` + extra headers by env); the answer's ``[n]`` citations are
+  parsed into ``grounding.sources[]`` (``applied: false`` when the model cites
+  nothing).  Streaming sends ``grounding`` in the first chunk (``role:
+  assistant``, empty delta).  Proxy clients authenticate with the proxy's own
+  Bearer key (``PROXY_API_KEY``); the cloud key never leaves the proxy.
+* **Legacy ``"minics"`` block** — the 0.5/0.6 request shape, kept unchanged for
+  backward compatibility.
 
-The ``minics`` metadata block (absent from upstream, added by the proxy)
-contains the MiniCS version, the model that answered and everything needed to
-trace the answer back to the source documents.
-
-Grounding can be controlled per request with an optional top-level ``minics``
-object in the request body::
-
-    {
-      "model": "...", "messages": [...],
-      "minics": {"use_rag": true, "use_graph": true, "use_grounding": true,
-                  "top_k": 5, "document_ids": [1, 2]}
-    }
+Fallbacks: cloud LLM down → 502 with the reason (never an invented answer);
+retrieval down → the LLM is called without context and ``grounding.applied`` is
+``false`` with ``reason: "retrieval_failed"``.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from minics import __version__
 from minics.llm.client import LLMError, build_openai_client
+from minics.llm.env_client import build_env_llm_client, env_llm_settings
+from minics.proxy.grounding import (
+    build_context_blocks,
+    context_tokens,
+    hybrid_system_prompt,
+    parse_citations,
+    source_from_candidate,
+    strict_system_prompt,
+)
 from minics.proxy.schemas import (
     ChatCompletionRequest,
     MinicsOptions,
     ModelListResponse,
     ModelObject,
+    RagOptions,
 )
 from minics.services.context import AppContext, get_context
 
 LOGGER = logging.getLogger("minics.proxy")
 
-#: Injected above the caller's messages when grounding is active.
+#: Injected above the caller's messages when legacy grounding is active.
 GROUNDING_TEMPLATE = """Use the reference material below to answer.
 
 - Cite sources inline as [n] matching the numbered references.
@@ -59,6 +66,12 @@ References:
 """
 
 
+def _proxy_api_key() -> str:
+    return (
+        os.environ.get("PROXY_API_KEY") or os.environ.get("MINICS_PROXY_API_KEY") or ""
+    ).strip()
+
+
 def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
     """Build the proxy FastAPI application."""
     ctx = ctx or get_context()
@@ -67,9 +80,32 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
         version=__version__,
         description=(
             "OpenAI-compatible endpoint backed by MiniCS hybrid retrieval "
-            "(RAG + knowledge graph + optional rerank)."
+            "(RAG + knowledge graph + optional rerank) with grounded answers "
+            "and source attribution."
         ),
     )
+
+    # ------------------------------------------------------------------
+    # auth
+    # ------------------------------------------------------------------
+    def _unauthorized(request: Request) -> JSONResponse | None:
+        expected = _proxy_api_key()
+        if not expected:
+            return None
+        header = request.headers.get("authorization") or ""
+        token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        if token != expected:
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "error": {
+                        "message": "Invalid API key",
+                        "type": "invalid_request_error",
+                        "code": "invalid_api_key",
+                    }
+                },
+            )
+        return None
 
     # ------------------------------------------------------------------
     # helpers
@@ -141,19 +177,142 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
             return messages
         context = result.context_text(max_chars=options.max_context_chars)
         grounding = GROUNDING_TEMPLATE.format(context=context)
+        return _prepend_system(messages, grounding)
+
+    @staticmethod
+    def _prepend_system(
+        messages: list[dict[str, Any]], system_text: str
+    ) -> list[dict[str, Any]]:
         forwarded = [dict(m) for m in messages]
         for message in forwarded:
             if message.get("role") == "system":
-                message["content"] = f"{grounding}\n\n{message.get('content', '')}".strip()
+                message["content"] = (
+                    f"{system_text}\n\n{message.get('content', '')}".strip()
+                )
                 break
         else:
-            forwarded.insert(0, {"role": "system", "content": grounding})
+            forwarded.insert(0, {"role": "system", "content": system_text})
         return forwarded
 
     def _upstream_payload(request: ChatCompletionRequest, options: MinicsOptions) -> dict[str, Any]:
-        payload = request.model_dump(exclude_none=True, exclude={"minics", "stream", "messages"})
+        payload = request.model_dump(
+            exclude_none=True, exclude={"minics", "rag", "stream", "messages"}
+        )
         payload["model"] = payload.get("model") or ctx.config.llm.model
         return payload
+
+    # -- grounding (rag contract) ---------------------------------------
+    def _source_entry(candidate: dict[str, Any], *, grounded: bool) -> dict[str, Any]:
+        entry = source_from_candidate(candidate)
+        entry["grounded"] = grounded
+        return entry
+
+    def _context_grounding(
+        candidates: list[dict[str, Any]],
+        context: str,
+        mode: str,
+        reason: str | None = None,
+        *,
+        streaming: bool = False,
+    ) -> dict[str, Any]:
+        """Grounding derived from the retrieved context (streaming/legacy)."""
+        sources = [_source_entry(candidate, grounded=True) for candidate in candidates]
+        applied = bool(candidates)
+        block: dict[str, Any] = {
+            "applied": applied,
+            "mode": mode,
+            "sources": sources if applied else [],
+            "context_tokens": context_tokens(context),
+        }
+        if not applied:
+            block["reason"] = reason or "no_context"
+            block["candidates"] = []
+        if streaming:
+            block["streaming"] = True
+        return block
+
+    def _answer_grounding(
+        answer: str,
+        candidates: list[dict[str, Any]],
+        context: str,
+        mode: str,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Grounding parsed from the model answer citations."""
+        cited = parse_citations(answer or "", candidates)
+        cited_ids = {str(item.get("id")) for item in cited}
+        sources = [_source_entry(item, grounded=True) for item in cited]
+        if mode == "hybrid":
+            for candidate in candidates:
+                if str(candidate.get("id")) not in cited_ids:
+                    sources.append(_source_entry(candidate, grounded=False))
+        applied = bool(cited)
+        block: dict[str, Any] = {
+            "applied": applied,
+            "mode": mode,
+            "sources": sources,
+            "context_tokens": context_tokens(context),
+        }
+        if not applied:
+            block["reason"] = reason or ("no_citations" if candidates else "no_context")
+            block["candidates"] = [source_from_candidate(item) for item in candidates]
+        return block
+
+    def _rag_client(request: ChatCompletionRequest) -> tuple[Any, str]:
+        """Cloud LLM client (env-configured when present) + model name."""
+        env_settings = env_llm_settings()
+        if env_settings.configured:
+            client = build_env_llm_client()
+            model = env_settings.model or request.model or ctx.config.llm.model or "minics"
+            return client, model
+        client = build_openai_client(ctx.config)
+        model = request.model or ctx.config.llm.model or "minics"
+        return client, model
+
+    def _rag_retrieve(
+        query: str, rag: RagOptions
+    ) -> tuple[Any, list[dict[str, Any]], str, str | None]:
+        """Retrieve context for a ``rag`` request.
+
+        Returns ``(result, candidates, context, reason)``; never raises.
+        """
+        if not query:
+            return None, [], "", "no_query"
+        try:
+            result = ctx.retriever.retrieve(
+                query,
+                top_k=rag.top_k,
+                use_rag=True,
+                use_graph=True,
+                document_ids=rag.document_ids or None,
+                use_rerank=rag.rerank,
+                collection=rag.collection,
+            )
+        except Exception as exc:  # noqa: BLE001 - fall back to ungrounded prompt
+            LOGGER.warning("retrieval failed: %s", exc)
+            return None, [], "", "retrieval_failed"
+        if not result or not getattr(result, "chunks", None):
+            return result, [], "", "no_context"
+        context, candidates = build_context_blocks(
+            result.chunks, max_context_tokens=rag.max_context
+        )
+        reason = None if candidates else "no_context"
+        return result, candidates, context, reason
+
+    def _rag_system_prompt(mode: str, context: str) -> str:
+        if context:
+            return strict_system_prompt(context) if mode == "strict" else hybrid_system_prompt(
+                context
+            )
+        if mode == "strict":
+            return (
+                "No hay contexto recuperado del sistema. Responde exactamente: "
+                '"no hay información en el sistema" y no inventes fuentes ni datos.'
+            )
+        return (
+            "No hay contexto recuperado del sistema. Responde con tu conocimiento "
+            "general, sin citar fuentes del sistema."
+        )
 
     # ------------------------------------------------------------------
     # routes
@@ -161,28 +320,41 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, Any]:
         config = ctx.config
+        env_settings = env_llm_settings()
         return {
             "status": "ok" if config.is_ready() else "degraded",
             "service": "minics-proxy",
             "version": __version__,
-            "model": config.llm.model,
+            "model": env_settings.model or config.llm.model,
             "ready": config.is_ready(),
             "rerank": config.rerank_ready,
+            "cloud_llm": env_settings.to_dict(),
+            "auth": bool(_proxy_api_key()),
         }
 
     @app.get("/v1/models")
-    def list_models() -> ModelListResponse:
+    def list_models(request: Request) -> Any:
+        denied = _unauthorized(request)
+        if denied is not None:
+            return denied
+        env_settings = env_llm_settings()
         return ModelListResponse(
             data=[
                 ModelObject(
-                    id=ctx.config.llm.model or "minics",
+                    id=env_settings.model or ctx.config.llm.model or "minics",
                     owned_by="minics",
                 )
             ]
         )
 
     @app.post("/v1/chat/completions")
-    def chat_completions(request: ChatCompletionRequest):
+    def chat_completions(request: ChatCompletionRequest, http_request: Request):
+        denied = _unauthorized(http_request)
+        if denied is not None:
+            return denied
+        if request.rag is not None:
+            return _rag_chat_completions(request, request.rag)
+
         started = time.time()
         options = request.minics or MinicsOptions()
         messages = [m.model_dump(exclude_none=True) for m in request.messages]
@@ -196,21 +368,27 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
         # 3. build the grounded prompt.
         forwarded = _grounded_messages(messages, result, options)
 
-        # 4. call the configured LLM endpoint.
+        # 4. call the configured LLM endpoint (cloud env when configured).
         try:
-            client = build_openai_client(ctx.config)
+            client, env_model = _rag_client(request)
+            model = env_model or model
+            metadata["model"] = model
         except Exception as exc:  # noqa: BLE001
             return JSONResponse(status_code=502, content={"error": {"message": str(exc)}})
 
         try:
             if request.stream:
                 return StreamingResponse(
-                    _stream_response(client, request, forwarded, metadata, model),
+                    _stream_response(
+                        client, request, forwarded, metadata, model, options
+                    ),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
+            payload = _upstream_payload(request, options)
+            payload["model"] = model
             response = client.chat.completions.create(
-                **_upstream_payload(request, options), messages=forwarded
+                **payload, messages=forwarded
             )
             # NOTE: messages intentionally passed after the payload so the
             # grounded version always wins.
@@ -225,12 +403,125 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
         body = response.model_dump(exclude_none=True)
         metadata["latency_ms"] = int((time.time() - started) * 1000)
         body["minics"] = metadata
+        candidates = []
+        context = ""
+        if result is not None and result.chunks:
+            context, candidates = build_context_blocks(
+                result.chunks, max_context_tokens=options.max_context_chars
+            )
+        body["grounding"] = _context_grounding(
+            candidates, context, "legacy", "no_context"
+        )
         return JSONResponse(content=body)
 
-    def _stream_response(client, request: ChatCompletionRequest, forwarded, metadata, model):
+    def _rag_chat_completions(request: ChatCompletionRequest, rag: RagOptions):
+        started = time.time()
+        mode = rag.grounding
+        messages = [m.model_dump(exclude_none=True) for m in request.messages]
+        query = _last_user_text(messages)
+
+        # 1-2. retrieval first (never leaves the local network).
+        result, candidates, context, reason = _rag_retrieve(query, rag)
+        options = MinicsOptions(
+            top_k=rag.top_k,
+            document_ids=rag.document_ids,
+            use_rag=True,
+            use_graph=True,
+            use_grounding=True,
+        )
+
+        # 3. numbered context blocks + grounding instructions.
+        system_prompt = _rag_system_prompt(mode, context)
+        forwarded = _prepend_system(messages, system_prompt)
+
+        # 4. cloud LLM client (env-configured) — the proxy is key custodian.
+        try:
+            client, model = _rag_client(request)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse(status_code=502, content={"error": {"message": str(exc)}})
+        metadata = _metadata(result, options, model)
+
+        try:
+            if request.stream:
+                # Streaming: grounding is known before the first token.
+                grounding = _context_grounding(
+                    candidates, context, mode, reason, streaming=True
+                )
+                payload = _upstream_payload(request, options)
+                payload["model"] = model
+                return StreamingResponse(
+                    _rag_stream_response(
+                        client, payload, forwarded, grounding, metadata, model
+                    ),
+                    media_type="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                )
+            payload = _upstream_payload(request, options)
+            payload["model"] = model
+            response = client.chat.completions.create(**payload, messages=forwarded)
+        except LLMError as exc:
+            return JSONResponse(status_code=502, content={"error": {"message": str(exc)}})
+        except Exception as exc:  # noqa: BLE001 - never invent an answer
+            return JSONResponse(
+                status_code=502,
+                content={"error": {"message": f"Upstream LLM request failed: {exc}"}},
+            )
+
+        body = response.model_dump(exclude_none=True)
+        choices = body.get("choices") or []
+        answer = ""
+        if choices:
+            answer = str(((choices[0] or {}).get("message") or {}).get("content") or "")
+        body["grounding"] = _answer_grounding(
+            answer, candidates, context, mode, reason
+        )
+        metadata["latency_ms"] = int((time.time() - started) * 1000)
+        body["minics"] = metadata
+        return JSONResponse(content=body)
+
+    def _grounding_dict_block(value: Any) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    def _rag_stream_response(
+        client, payload: dict[str, Any], forwarded, grounding, metadata, model
+    ):
+        """SSE stream with ``grounding`` in the first (empty-delta) chunk."""
+        try:
+            stream = client.chat.completions.create(
+                **payload, messages=forwarded, stream=True
+            )
+            first_chunk = {
+                "id": "chatcmpl-minics",
+                "object": "chat.completion.chunk",
+                "created": int(time.time()),
+                "model": model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"role": "assistant", "content": ""},
+                        "finish_reason": None,
+                    }
+                ],
+                "grounding": grounding,
+                "minics": metadata,
+            }
+            yield f"data: {_grounding_dict_block(first_chunk)}\n\n"
+            for chunk in stream:
+                body = chunk.model_dump(exclude_none=True)
+                yield f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+        except Exception as exc:  # noqa: BLE001 - best effort mid-stream error
+            LOGGER.exception("rag stream failed")
+            error = {"error": {"message": f"Upstream stream failed: {exc}"}}
+            yield f"data: {json.dumps(error)}\n\n"
+
+    def _stream_response(
+        client, request: ChatCompletionRequest, forwarded, metadata, model, options=None
+    ):
         """Yield SSE chunks; the first chunk carries the ``minics`` metadata."""
         try:
-            payload = _upstream_payload(request, request.minics or MinicsOptions())
+            payload = _upstream_payload(request, options or request.minics or MinicsOptions())
+            payload["model"] = model
             stream = client.chat.completions.create(**payload, messages=forwarded, stream=True)
             first = True
             for chunk in stream:

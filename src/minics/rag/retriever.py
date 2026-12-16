@@ -45,6 +45,7 @@ class RetrievedChunk:
     parent_text: str = ""
     parent_heading: str = ""
     route: str = ""
+    vigencia: str = "no especificado"
 
     @property
     def expanded_text(self) -> str:
@@ -79,6 +80,7 @@ class RetrievedChunk:
             "parent_text": self.parent_text,
             "parent_heading": self.parent_heading,
             "route": self.route,
+            "vigencia": self.vigencia,
         }
 
     def citation(self) -> Citation:
@@ -166,6 +168,8 @@ class HybridRetriever(Service):
         document_ids: Sequence[int] | None = None,
         candidates: int | None = None,
         rerank_pool: int | None = None,
+        use_rerank: bool | None = None,
+        collection: str | None = None,
     ) -> RetrievalResult:
         settings = self.config.retrieval
         use_rag = settings.use_rag if use_rag is None else use_rag
@@ -177,8 +181,9 @@ class HybridRetriever(Service):
         result = RetrievalResult(query=query, used_rag=use_rag, used_graph=use_graph)
         rankings: dict[str, list[dict[str, Any]]] = {}
 
+        store = self.ctx.vectorstore_for(collection) if collection else self.ctx.vectorstore
         if use_rag:
-            vector_hits = self._vector_search(query, candidates, allowed)
+            vector_hits = self._vector_search(query, candidates, allowed, store=store)
             if vector_hits:
                 rankings["vector"] = vector_hits
             result.diagnostics["vector_hits"] = len(vector_hits)
@@ -210,14 +215,21 @@ class HybridRetriever(Service):
         # by reranker relevance and keep the best ``top_k``.  Degrades to the
         # fused ordering when the endpoint is missing or fails.
         rerank_applied = False
-        if self.config.rerank_ready:
+        want_rerank = (
+            self.config.rerank_ready
+            if use_rerank is None
+            else (bool(use_rerank) and self.config.rerank_ready)
+        )
+        if want_rerank:
             fused, rerank_applied, reason = self._rerank(
                 query, fused, top_k, pool=rerank_pool
             )
             if not rerank_applied and reason:
                 result.diagnostics["rerank_reason"] = reason
         else:
-            result.diagnostics["rerank_reason"] = "disabled"
+            result.diagnostics["rerank_reason"] = (
+                "disabled_by_request" if use_rerank is False else "disabled"
+            )
         result.diagnostics["rerank"] = rerank_applied
 
         fused = fused[:top_k]
@@ -234,7 +246,7 @@ class HybridRetriever(Service):
 
     # -- retrievers ------------------------------------------------------
     def _vector_search(
-        self, query: str, limit: int, allowed: set[int] | None
+        self, query: str, limit: int, allowed: set[int] | None, *, store=None
     ) -> list[dict[str, Any]]:
         try:
             vector = embed_texts([query], self.config)[0]
@@ -245,7 +257,8 @@ class HybridRetriever(Service):
         if allowed:
             where = {"document_id": {"$in": sorted(allowed)}}
         try:
-            hits = self.ctx.vectorstore.query(vector, n_results=limit, where=where)
+            target = store if store is not None else self.ctx.vectorstore
+            hits = target.query(vector, n_results=limit, where=where)
         except Exception as exc:  # noqa: BLE001 - degrade to graph-only
             self.emit("retrieval.vector_failed", str(exc), level="warning")
             return []
@@ -376,6 +389,11 @@ class HybridRetriever(Service):
                     parent_text=str(parent.text) if parent is not None else "",
                     parent_heading=str(parent.heading) if parent is not None else "",
                     route=route,
+                    vigencia=str(
+                        metadata.get("vigencia")
+                        or metadata.get("estado")
+                        or "no especificado"
+                    ),
                 )
             )
         return chunks

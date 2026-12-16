@@ -384,3 +384,211 @@ once with `minics setup` and both servers share them.
 | Auth | None (bind loopback) | None (bind loopback) |
 
 Both read the same store and configuration — run them side by side.
+
+---
+
+## 8. Grounding gateway contract (`rag` block)
+
+The proxy doubles as a **grounding gateway**: clients speak standard OpenAI
+against it, and it (a) retrieves from the configured MiniCS stores with the
+full `HybridRetriever` pipeline (5-channel RRF fusion + optional rerank),
+(b) injects numbered context blocks into the **cloud LLM** prompt and (c) returns
+the answer with grounding metadata and parsed sources. The proxy is the only
+custodian of the cloud key; clients authenticate against the proxy with its own
+Bearer key.
+
+### 8.1 Request
+
+Standard OpenAI chat completion plus an optional top-level `"rag"` object:
+
+```json
+{
+  "model": "minics",
+  "messages": [{"role": "user", "content": "¿Cuál es el plazo de prescripción de la deuda tributaria?"}],
+  "rag": {
+    "collection": "minics",
+    "top_k": 12,
+    "rerank": false,
+    "max_context": 24000,
+    "grounding": "strict"
+  }
+}
+```
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `collection` | string | configured collection | Logical collection to retrieve from (`vector_store.collection`). |
+| `top_k` | int | `12` | Number of retrieved units offered to the LLM. |
+| `rerank` | bool \| null | config | `true`/`false` forces the reranker decision for this request. |
+| `max_context` | int | `24000` | Token budget for the injected context blocks (~4 chars/token). |
+| `grounding` | `"strict"` \| `"hybrid"` | `"strict"` | Grounding mode (see 8.3). |
+| `document_ids` | int[] | *(all)* | Restrict retrieval to specific documents. |
+
+Unknown fields are tolerated and ignored.
+
+### 8.2 Cloud LLM configuration (env)
+
+| Variable | Meaning |
+| --- | --- |
+| `LLM_BASE_URL` | OpenAI-compatible cloud base URL (enables the env cloud client). |
+| `LLM_API_KEY` | Cloud API key — never sent to proxy clients. |
+| `LLM_MODEL` | Chat model used by the gateway (wins over the request `model`). |
+| `LLM_TIMEOUT` | Request timeout in seconds (default `120`). |
+| `LLM_EXTRA_HEADERS` | JSON object of extra HTTP headers, e.g. `{"X-Tenant": "lab"}`. |
+| `LLM_ACCOUNT_ID` | Convenience header `X-Account-Id` (e.g. Qdiv0). |
+| `PROXY_API_KEY` (or `MINICS_PROXY_API_KEY`) | Bearer key clients must send to the proxy. When unset the proxy is open (loopback default). `GET /health` stays open. |
+
+When `LLM_BASE_URL` is unset the proxy falls back to the studio's configured
+LLM endpoint (same as before).
+
+### 8.3 Grounding modes
+
+- **`strict`** (default): the system prompt instructs the LLM to answer **only**
+  from the retrieved context, cite each claim as `[n]`, and — when there is no
+  support — reply exactly `no hay información en el sistema` and list the
+  retrieved candidates (title + unit) without inventing data or sources.
+- **`hybrid`**: context + parametric knowledge; sources separate what is
+  grounded (`grounded: true`, cited from the context) from what is not
+  (`grounded: false`, retrieved context the model did not cite).
+
+### 8.4 How the prompt is built
+
+```
+[1] Documento: Ley 58/2003 | unidad: art. 68 | ruta: Ley 58/2003 › Título II | vigencia: no especificado | score: 0.0312 | canales: vector, graph
+La deuda tributaria prescribe a los cuatro años desde la declaración.
+… (parent section text when small-to-big expansion is active)
+```
+
+Each block carries the **full unit text** (not a snippet) plus action metadata
+(document, unit/route, vigencia, score, channels). The model answers citing
+`[n]`; the proxy parses those markers into `grounding.sources[]`.
+
+### 8.5 Response
+
+OpenAI object + `grounding` extension (+ the historical `minics` block):
+
+```json
+{
+  "id": "chatcmpl-…",
+  "object": "chat.completion",
+  "choices": [{"index": 0, "finish_reason": "stop",
+               "message": {"role": "assistant", "content": "… prescribe a los cuatro años [1]."}}],
+  "grounding": {
+    "applied": true,
+    "mode": "strict",
+    "sources": [{"id": "doc-1-chunk-0", "title": "Ley 58/2003", "unit": "art. 68",
+                 "score": 0.0312, "snippet": "La deuda tributaria prescribe…",
+                 "channels": ["vector", "graph"], "grounded": true}],
+    "context_tokens": 412
+  },
+  "minics": {"version": "0.7.0", "model": "cloud-model", "grounded": true,
+             "latency_ms": 812, "retrieval": { … }}
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `grounding.applied` | `true` when the answer cites at least one retrieved block. No citations → `false`. |
+| `grounding.mode` | `strict` or `hybrid`. |
+| `grounding.sources[]` | Cited sources (`id`, `title`, `unit`, `score`, `snippet`, `channels`, `grounded`). In `hybrid` mode uncited context is appended with `grounded: false`. |
+| `grounding.context_tokens` | Estimated tokens of the injected context. |
+| `grounding.reason` | Present when `applied` is `false`: `no_citations`, `no_context`, `no_query`, `retrieval_failed`. |
+| `grounding.candidates[]` | Retrieved candidates (id/title/unit/score/snippet/channels) when nothing was cited — the honesty candidate list. |
+
+### 8.6 Streaming (SSE)
+
+With `"stream": true`, the **first chunk** carries `grounding` (and `minics`) on
+an empty assistant delta so the client has the sources before the first token:
+
+```
+data: {"id":"chatcmpl-minics","object":"chat.completion.chunk","model":"cloud-model","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}],"grounding":{ … sources, applied: true … },"minics":{ … }}
+
+data: {"id":"chatcmpl-…","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"La deuda…"},"finish_reason":null}], …}
+
+data: [DONE]
+```
+
+In streaming mode `grounding` is the **context grounding** known before
+generation: `applied` is `true` when context blocks were injected and `sources`
+lists those blocks in `[n]` order (clients map inline `[n]` citations to it);
+`grounding.streaming` is `true`. Non-streaming responses parse the model's
+citations instead.
+
+### 8.7 Fallbacks
+
+| Situation | Result |
+| --- | --- |
+| Cloud LLM unreachable / 5xx | HTTP **502** `{"error": {"message": …}}` — never an invented answer. |
+| Retrieval fails | HTTP **200**, the LLM is called **without** a context block, `grounding.applied: false`, `grounding.reason: "retrieval_failed"`, no sources. |
+| No context retrieved | LLM prompt says there is no context; strict mode answers `no hay información en el sistema`; `grounding.applied: false`, `reason: "no_context"`. |
+| Model cites nothing | `grounding.applied: false`, `reason: "no_citations"`, `sources: []`, `candidates` listed. |
+
+### 8.8 Examples
+
+curl with the proxy Bearer key:
+
+```bash
+curl -X POST http://127.0.0.1:8766/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $PROXY_API_KEY" \
+  -d '{
+        "model": "minics",
+        "messages": [{"role": "user", "content": "¿Cuál es el plazo de prescripción de la deuda tributaria?"}],
+        "rag": {"collection": "minics", "top_k": 8, "rerank": false, "grounding": "strict"}
+      }'
+```
+
+Curl vertical (verificación del gate cloud): exporta `LLM_BASE_URL`,
+`LLM_API_KEY`, `LLM_MODEL` (y opcionalmente `LLM_ACCOUNT_ID`) en el proceso del
+proxy, arranca `minics proxy` y repite el curl; la respuesta debe traer
+`grounding.applied: true` y `grounding.sources` con ≥1 fuente del corpus.
+
+Python OpenAI SDK — standard client, no code changes beyond base URL / key:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8766/v1", api_key="proxy-key-123")
+
+# Plain OpenAI call (legacy grounding, `minics` block).
+reply = client.chat.completions.create(
+    model="minics",
+    messages=[{"role": "user", "content": "¿Cuál es el plazo de prescripción?"}],
+)
+print(reply.choices[0].message.content)
+print(reply.model_extra["minics"]["retrieval"]["documents"])
+
+# Grounding contract via the standard `extra_body` mechanism.
+reply = client.chat.completions.create(
+    model="minics",
+    messages=[{"role": "user", "content": "¿Cuál es el plazo de prescripción?"}],
+    extra_body={"rag": {"grounding": "strict", "top_k": 8}},
+)
+grounding = reply.model_extra["grounding"]
+print(grounding["applied"], [s["unit"] for s in grounding["sources"]])
+
+# Streaming: grounding rides on the first chunk.
+stream = client.chat.completions.create(
+    model="minics",
+    stream=True,
+    messages=[{"role": "user", "content": "¿Cuál es el plazo de prescripción?"}],
+    extra_body={"rag": {"grounding": "strict"}},
+)
+for chunk in stream:
+    g = (chunk.model_extra or {}).get("grounding")
+    if g:
+        print("grounded:", [s["title"] for s in g["sources"]])
+    if chunk.choices and chunk.choices[0].delta.content:
+        print(chunk.choices[0].delta.content, end="")
+```
+
+A runnable version lives in `examples/proxy_grounding.py`.
+
+### 8.9 Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| `401 invalid_api_key` | Send `Authorization: Bearer $PROXY_API_KEY`. |
+| `502` on every call | `LLM_BASE_URL` reachable? `LLM_MODEL` set? Cloud key valid? `GET /health` shows `cloud_llm`. |
+| `grounding.applied: false` | Is the corpus indexed (`minics reindex`)? Did the model cite `[n]`? See `grounding.reason`. |
+| Empty/odd sources | Check `rag.collection` matches the indexed collection; `rag.top_k` / `rag.max_context`. |

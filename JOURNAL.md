@@ -218,3 +218,73 @@ idénticos al batch; tiempo O(delta) medido.
     (1000 unidades, comparación exacta por clave título+índice+offset); delta
     88× más rápido que el batch en esta medición.
 - Suite completa: **96 passed, 2 skipped** en 15.75 s.
+
+---
+
+## F5 — Proxy de grounding OpenAI-compatible (MEJORAS §6, fases G1–G4)
+
+**Gates:** (1) respuesta con ≥1 fuente contra LLM cloud configurado;
+(2) pregunta fuera de corpus → honesty sin fuentes inventadas; (3) cliente SDK
+OpenAI estándar funciona sin cambios de código; (4) TTFB <2 s y total <20 s en
+consulta simple (medido).
+
+**Tests rojos primero:** `tests/test_proxy_grounding.py` (11 tests) → rojo
+(`ModuleNotFoundError minics.proxy.grounding`).
+
+**Implementación:**
+- `proxy/grounding.py`: `build_context_blocks()` (bloques numerados `[n]` con
+  **texto íntegro** de la unidad expandida al padre + metadatos de acción:
+  documento, unidad, ruta, vigencia, score, canales; presupuesto
+  `max_context`), `strict_system_prompt()` / `hybrid_system_prompt()`
+  (citar `[n]`, honesty exacta `no hay información en el sistema` + candidatos
+  en strict; separar contexto/conocimiento en hybrid), `parse_citations()`
+  (`[n]` → fuentes deduplicadas, ignora fuera de rango), `source_from_candidate`,
+  `candidate_from_chunk`.
+- `proxy/schemas.py`: `RagOptions` (`collection`, `top_k=12`, `rerank=None`,
+  `max_context=24000`, `grounding="strict"|"hybrid"`, `document_ids`) +
+  `ChatCompletionRequest.rag`; extras tolerados.
+- `proxy/app.py`: ruta `rag` en `POST /v1/chat/completions` (contrato OpenAI +
+  `grounding` en la respuesta; legacy `minics` intacto), cliente cloud por env
+  (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`/`LLM_ACCOUNT_ID`/`LLM_EXTRA_HEADERS`
+  vía `minics.llm.env_client`, con fallback al config del studio), auth Bearer
+  propia del proxy (`PROXY_API_KEY`/`MINICS_PROXY_API_KEY`, 401 OpenAI-style;
+  `/health` abierta), streaming SSE con `grounding` en el **primer chunk**
+  (`role: assistant`, delta vacío), fallbacks: LLM caído → 502 (nunca inventa),
+  retrieval caído → prompt sin contexto + `grounding.applied=false`,
+  `reason="retrieval_failed"`; `hybrid` añade contexto no citado con
+  `grounded: false`; sin citas → `applied: false` + `candidates`.
+- `services/context.py`: `vectorstore_for(collection)` (el `collection` del
+  bloque `rag` direcciona la colección lógica).
+- `rag/retriever.py`: `retrieve(..., use_rerank=None, collection=None)`
+  (extensión retrocompatible; `rerank=false` por request → `disabled_by_request`).
+- Docs: `docs/proxy.md` §8 (contrato `rag`, tabla de opciones, env cloud, auth,
+  modos, prompt, respuesta, streaming, fallbacks, curl + SDK, troubleshooting);
+  `examples/proxy_grounding.py` (SDK OpenAI + equivalente curl).
+
+**Evidencia medida:**
+- Gate (1) — **sin credenciales cloud en el entorno** (`LLM_BASE_URL`,
+  `LLM_API_KEY`, `OPENAI_API_KEY` no definidas; `env | grep -E '^(LLM_|OPENAI_|PROXY_)'`
+  vacío). Verificado end-to-end contra un **upstream OpenAI-compatible HTTP
+  local** usando el camino real de env client: el upstream recibió
+  `Authorization: Bearer sk-cloud-secret`, `X-Account-Id: acc-42` y
+  `model: cloud-model`; la respuesta del proxy trajo `grounding.applied=true` y
+  `grounding.sources` con ≥1 fuente (`unit="art. 68"`, `grounded=true`).
+  Verificación cloud real documentada con curl en `docs/proxy.md` §8.8 (pendiente
+  de ejecutar con credenciales reales).
+- Gate (2) — pregunta fuera de corpus ("yen digital en Marte"): respuesta con
+  `no hay información en el sistema`, `grounding.applied=false`,
+  `grounding.sources=[]` (0 fuentes inventadas), `reason="no_citations"` y
+  `candidates` listados.
+- Gate (3) — `openai.OpenAI` estándar contra proxy uvicorn real (hilo, puerto
+  efímero): llamada plana sin `rag` (legacy grounding: `minics.grounded=true`,
+  `grounding.sources` presentes), llamada con `extra_body={"rag": {...}}`
+  (`applied=true`, `sources[0].unit="art. 68"`) y streaming (grounding en el
+  primer chunk `role=assistant`, texto ensamblado completo).
+- Gate (4) — latencias medidas (`time.perf_counter`, consulta simple, upstream
+  mock local): no-streaming total **59.7 ms**; `rag` no-streaming **4.2 ms**;
+  streaming **TTFB 3.8 ms**, total **4.5 ms** → TTFB < 2 s y total < 20 s.
+- Otros verificados: 401 sin Bearer/erróneo (`code=invalid_api_key`), LLM caído
+  (upstream 503) → **502** sin respuesta inventada, retrieval caído →
+  200 con prompt sin "Contexto:" y `reason="retrieval_failed"`, `hybrid` con
+  fuentes citadas `grounded=true` y no citadas `grounded=false`.
+- Suite completa: **107 passed, 2 skipped** en 22.00 s.

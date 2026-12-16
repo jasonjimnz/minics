@@ -65,6 +65,8 @@ class AppContext:
         config = self.config_manager.update(patch)
         self.llm_epoch += 1
         self._services.pop("vectorstore", None)
+        for key in [k for k in self._services if str(k).startswith("vectorstore:")]:
+            self._services.pop(key, None)
         return config
 
     # -- storage ---------------------------------------------------------
@@ -132,7 +134,6 @@ class AppContext:
     @property
     def vectorstore(self):
         """Persistent Chroma collection (rebuilt when embedding settings change)."""
-        from minics.rag.vectorstore import VectorStore
 
         with self._lock:
             cached = self._services.get("vectorstore")
@@ -142,19 +143,37 @@ class AppContext:
                         cached.close()
                     except Exception:  # noqa: BLE001 - best effort
                         pass
-                store_settings = self.config.vector_store
-                cached = VectorStore(
-                    self.paths.vectordb,
-                    collection=store_settings.collection,
-                    dimension=self.config.embedding.dimension or None,
-                    backend=store_settings.backend,
-                    qdrant_url=store_settings.qdrant_url,
-                    qdrant_api_key=store_settings.qdrant_api_key,
-                    pgvector_dsn=store_settings.pgvector_dsn,
-                    pgvector_table=store_settings.pgvector_table,
-                )
+                cached = self._build_vectorstore(self.config.vector_store.collection)
                 self._services["vectorstore"] = cached
                 self._services["_vectorstore_epoch"] = self.llm_epoch
+            return cached
+
+    def _build_vectorstore(self, collection: str):
+        from minics.rag.vectorstore import VectorStore
+
+        store_settings = self.config.vector_store
+        return VectorStore(
+            self.paths.vectordb,
+            collection=collection or store_settings.collection,
+            dimension=self.config.embedding.dimension or None,
+            backend=store_settings.backend,
+            qdrant_url=store_settings.qdrant_url,
+            qdrant_api_key=store_settings.qdrant_api_key,
+            pgvector_dsn=store_settings.pgvector_dsn,
+            pgvector_table=store_settings.pgvector_table,
+        )
+
+    def vectorstore_for(self, collection: str | None = None):
+        """Return the configured store, or a named collection's store."""
+        configured = self.config.vector_store.collection
+        if not collection or collection == configured:
+            return self.vectorstore
+        key = f"vectorstore:{collection}"
+        with self._lock:
+            cached = self._services.get(key)
+            if cached is None:
+                cached = self._build_vectorstore(collection)
+                self._services[key] = cached
             return cached
 
     @property

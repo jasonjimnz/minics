@@ -288,3 +288,25 @@ consulta simple (medido).
   200 con prompt sin "Contexto:" y `reason="retrieval_failed"`, `hybrid` con
   fuentes citadas `grounded=true` y no citadas `grounded=false`.
 - Suite completa: **107 passed, 2 skipped** en 22.00 s.
+
+---
+
+## Cierre del ciclo (0.6.0 → 0.7.0)
+
+- Fases cerradas: **F0, F1, F2, F3, F4, F5** (orden `BUILD_PLAN.md`, TDD).
+- Suite final: **107 passed, 2 skipped** en 22.00 s
+  (`env -u PYTHONPATH .venv/bin/python -m pytest -q`). Skips explícitos:
+  backend real `qdrant` (`qdrant_client` no instalado) y `pgvector` (`psycopg`
+  no instalado); corren si hay `QDRANT_URL` / `PGVECTOR_DSN` + librería.
+- `CHANGELOG.md` 0.7.0; versión 0.7.0 en `pyproject.toml` y `__init__.py`
+  (metadatos editables del venv actualizados con `uv pip install -e . --no-deps
+  --offline`; **`uv.lock` no tocado**, `dist/` y `build/` intactos).
+- `MEJORAS_MINICS.md`: añadida al final la sección «Evidencia de
+  implementación» (plan original sin editar).
+- Docs actualizadas: `docs/proxy.md` §8 (contrato `rag`, grounding, auth, env,
+  streaming, fallbacks, ejemplos), `docs/rag.md` (jerárquico, contextual,
+  incremental, backends), `docs/migration-stores.md`, `examples/proxy_grounding.py`.
+- Límite conocido y anotado: el gate (1) de F5 contra un LLM cloud real no se
+  pudo ejecutar (sin `LLM_BASE_URL`/`LLM_API_KEY` en el entorno); verificado el
+  camino completo con upstream OpenAI-compatible local y documentado el curl de
+  verificación. Latencias del gate (4) medidas contra ese upstream local.

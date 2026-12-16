@@ -139,3 +139,36 @@ contextualización (re-embeddear delta, no todo).
   obligatorias (el proxy usa solo HTTP + el client OpenAI-compatible);
   secrets por env; la única salida del lab es la llamada al LLM cloud configurado
   en el proxy (el retrieval nunca sale de la red local).
+
+---
+
+## Evidencia de implementación (ciclo 0.6.0 → 0.7.0)
+
+Sección añadida al cerrar el ciclo; el plan original (arriba) no se ha editado.
+Detalle completo por fase (tests, métricas medidas, comandos) en `JOURNAL.md`.
+Ejecución en orden `BUILD_PLAN.md`: **F0 → F1 → F2 → F3 → F4 → F5**, TDD (tests
+rojos primero), suite completa verde tras cada fase.
+
+| Fase | §MEJORAS | Gate | Evidencia medida | Estado |
+| --- | --- | --- | --- | --- |
+| F0 `minics.eval` | §1 | Suite contra stores fake; métricas reproducibles (2 runs delta=0) | 7 tests; `snapshot_baseline(runs=2)` → **delta = 0.0**; `recall_at_k=1.0`, `precision_at_k=0.5`, `valid_citation_rate=1.0`, `honesty_rate=1.0`; regresión simulada detectada (`regressions=['recall_at_k']`); `EvalReport` JSON round-trip | ✅ |
+| F1 multi-store | §5 | Property tests mismo corpus ⇒ mismo top-k; docs migración | 14 tests (2 skip explícito por `qdrant_client`/`psycopg` ausentes); top-k y scores (±1e-6) idénticos en `sqlite`/`chroma`/`fake-qdrant`/`fake-pgvector` y pipeline completo chunk→embed→retrieve `sqlite` vs `chroma`; `docs/migration-stores.md` | ✅ |
+| F2 jerárquico + parent | §2 | Eval Recall@5 precepto ≥ chunking plano +20 pts | `tests/test_hierarchical.py`: corpus legal (9 745 chars, 52 preceptos vs 12 chunks planos, 4 queries, spans por offsets, mismo criterio para ambos) → **plano 0.0000 vs jerárquico 1.0000 = +100.0 pts**; parent retrieval (`parent_text`/`route`) verificado | ✅ |
+| F3 contextual | §3 | Eval fallo top-20 vs F2 (meta −40% relativo) | 6 tests; re-embedding batcheado/incremental verificado (3 unidades, `batch_size=2` → 2 lotes; 2ª pasada 0 embeddings; 1 edición → 1 embedding); **failure@20: F2 0.2917 (7/24) → F3 0.0000 (0/24) = −100% relativo** (corpus 6 leyes × 120 preceptos, 24 queries) | ✅ |
+| F4 incremental | §4 | Índice incremental (1K docs) = vectores del batch; tiempo O(delta) | **1K docs: batch 5 694.6 ms (1000 unidades) vs incremental primera pasada 1 639.0 ms y delta (5 editados + 5 añadidos + 5 borrados) 64.6 ms con 10/1000 unidades embebidas (1.0 %)**; vectores finales por unidad idénticos al rebuild batch; borrado de vectores obsoletos (`deleted_units=1` en delta pequeño) y `documents.delete()` limpia índice | ✅ |
+| F5 proxy grounding | §6 (G1–G4) | (1) ≥1 fuente con LLM cloud; (2) honesty fuera de corpus; (3) SDK OpenAI sin cambios; (4) TTFB <2 s / total <20 s | 11 tests. (1) **sin credenciales cloud en el entorno**: verificado end-to-end con upstream OpenAI-compatible local por el camino real de env (`Authorization: Bearer sk-cloud-secret`, `X-Account-Id: acc-42`, `model: cloud-model`) → `applied=true` con ≥1 fuente; curl de verificación cloud en `docs/proxy.md` §8.8. (2) fuera de corpus → `no hay información en el sistema`, `applied=false`, `sources=[]`. (3) `openai.OpenAI` estándar contra uvicorn real: llamada plana, `extra_body={"rag": …}` y streaming OK. (4) **no-streaming total 59.7 ms; rag 4.2 ms; streaming TTFB 3.8 ms / total 4.5 ms** (medidos con upstream local; la latencia cloud real depende del proveedor). Fallbacks: LLM caído → 502; retrieval caído → 200 sin contexto, `reason="retrieval_failed"` | ✅ |
+
+**Cierre del ciclo:**
+- Suite completa: **107 passed, 2 skipped** (`env -u PYTHONPATH .venv/bin/python
+  -m pytest -q`), también verde al final de cada fase (F0 70, F1 82+2s, F2 87+2s,
+  F3 93+2s, F4 96+2s, F5 107+2s).
+- `CHANGELOG.md` actualizado a **0.7.0**; versión `pyproject.toml`/`__init__.py`
+  **0.7.0** (metadatos del venv local reinstalados con `uv pip install -e .
+  --no-deps --offline`; `uv.lock` **no** se tocó — ninguna fase lo exigió).
+  `dist/` y `build/` intactos.
+- Observabilidad (§7), semver público (§8) y cache semántica (§9) quedan para el
+  ciclo siguiente, según `BUILD_PLAN.md`.
+- Nota de honestidad: el gate (1) de F5 contra un proveedor cloud real queda
+  pendiente de credenciales en el entorno; el curl de verificación está en
+  `docs/proxy.md` §8.8 y el camino HTTP/cliente/headers se ejercita con un
+  upstream OpenAI-compatible local.

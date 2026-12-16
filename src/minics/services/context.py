@@ -142,9 +142,16 @@ class AppContext:
                         cached.close()
                     except Exception:  # noqa: BLE001 - best effort
                         pass
+                store_settings = self.config.vector_store
                 cached = VectorStore(
                     self.paths.vectordb,
+                    collection=store_settings.collection,
                     dimension=self.config.embedding.dimension or None,
+                    backend=store_settings.backend,
+                    qdrant_url=store_settings.qdrant_url,
+                    qdrant_api_key=store_settings.qdrant_api_key,
+                    pgvector_dsn=store_settings.pgvector_dsn,
+                    pgvector_table=store_settings.pgvector_table,
                 )
                 self._services["vectorstore"] = cached
                 self._services["_vectorstore_epoch"] = self.llm_epoch

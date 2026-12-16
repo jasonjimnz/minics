@@ -118,6 +118,27 @@ class RetrievalSettings(BaseModel):
     rerank: RerankSettings = Field(default_factory=RerankSettings)
 
 
+class VectorStoreSettings(BaseModel):
+    """Vector store backend selection (local Chroma by default).
+
+    ``chroma`` and ``sqlite`` use the local ``vectordb`` directory; ``qdrant``
+    and ``pgvector`` point to production services (see
+    ``docs/migration-stores.md``).
+    """
+
+    backend: str = Field(
+        default="chroma",
+        description="Vector backend: chroma | sqlite | qdrant | pgvector.",
+    )
+    collection: str = Field(default="minics", description="Logical collection name.")
+    qdrant_url: str = Field(default="", description="Qdrant HTTP URL (backend=qdrant).")
+    qdrant_api_key: str = Field(default="", description="Qdrant API key (optional).")
+    pgvector_dsn: str = Field(default="", description="PostgreSQL DSN (backend=pgvector).")
+    pgvector_table: str = Field(
+        default="minics_vectors", description="Table name for pgvector storage."
+    )
+
+
 class AppSettings(BaseModel):
     """Desktop / server behaviour and look & feel."""
 
@@ -144,6 +165,7 @@ class Config(BaseModel):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
+    vector_store: VectorStoreSettings = Field(default_factory=VectorStoreSettings)
     app: AppSettings = Field(default_factory=AppSettings)
 
     # -- validation ------------------------------------------------------
@@ -200,6 +222,11 @@ class Config(BaseModel):
             key = data[section].get("api_key")
             data[section]["api_key_set"] = bool(key)
             data[section]["api_key"] = SECRET_MASK if key else ""
+        vector_store = data.get("vector_store") or {}
+        if isinstance(vector_store, dict):
+            qdrant_key = vector_store.get("qdrant_api_key") or ""
+            vector_store["qdrant_api_key_set"] = bool(qdrant_key)
+            vector_store["qdrant_api_key"] = SECRET_MASK if qdrant_key else ""
         rerank = data["retrieval"]["rerank"]
         rerank["api_key_set"] = bool(rerank["api_key"])
         rerank["api_key"] = SECRET_MASK if rerank["api_key"] else ""
@@ -257,6 +284,11 @@ class ConfigManager:
         for section in ("llm", "embedding"):
             if merged.get(section, {}).get("api_key") == SECRET_MASK:
                 merged[section]["api_key"] = current.get(section, {}).get("api_key", "")
+        vector_store = merged.get("vector_store", {})
+        if isinstance(vector_store, dict) and vector_store.get("qdrant_api_key") == SECRET_MASK:
+            merged["vector_store"]["qdrant_api_key"] = (
+                current.get("vector_store", {}).get("qdrant_api_key", "")
+            )
         rerank = merged.get("retrieval", {}).get("rerank", {})
         if isinstance(rerank, dict) and rerank.get("api_key") == SECRET_MASK:
             merged["retrieval"]["rerank"]["api_key"] = (

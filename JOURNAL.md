@@ -35,3 +35,43 @@ módulo `src/minics/eval/`.
 - Gate de regresión: run idéntico pasa; retriever degradado (pierde
   `art. 68`) falla con `regressions=['recall_at_k']`.
 - Suite completa: **70 tests verdes** (63 baseline + 7 nuevos).
+
+---
+
+## F1 — Multi-store unificado (MEJORAS §5)
+
+**Gate:** property tests verdes (mismo corpus ⇒ mismo top-k en los backends
+disponibles); docs de migración local→prod.
+
+**Tests rojos primero:** `tests/test_stores.py` (14 tests) escrito antes de la
+implementación; rojo verificado: 12 fallos + 2 skips explícitos
+(`qdrant_client` / `psycopg` no instalados).
+
+**Implementación:**
+- `src/minics/rag/stores/`: `base.py` (contrato `VectorBackend`), `helpers.py`
+  (cosine, filtros `where` estilo Chroma `$in`/`$ne`/`$nin`, sanitizado de
+  metadata), `chroma.py` (código Chroma extraído, default), `sqlite.py`
+  (backend sin dependencias, coseno exacto brute-force, persistente),
+  `qdrant.py` (+ `where_to_qdrant_filter`), `pgvector.py` (+ `table_ddl`,
+  `sql_where`), `__init__.py` (`create_vector_store`, `available_backends`).
+- `rag/vectorstore.py`: `VectorStore` pasa a fachada con `backend=` (default
+  `chroma`, firma histórica intacta); `VectorStoreError` sigue exportado.
+- Config: sección `vector_store` (`backend`, `collection`, `qdrant_url`,
+  `qdrant_api_key` enmascarada, `pgvector_dsn`, `pgvector_table`);
+  `AppContext.vectorstore` construye el backend configurado.
+- Docs: `docs/migration-stores.md` (tabla de backends, config, migración
+  local→prod por re-index + verificación con baseline eval, mapeo de modelo de
+  datos, rollback).
+
+**Evidencia medida:**
+- Property "mismo corpus ⇒ mismo top-k (y scores ±1e-6)" verde en 4 backends
+  parametrizados: `sqlite`, `chroma`, `fake-qdrant`, `fake-pgvector` (fakes con
+  el mismo contrato); top-k idéntico al oráculo SQLite
+  (`doc-a` primero; orden exacto `['doc-a','doc-j','doc-b']`).
+- Property del pipeline completo chunk→embed→retrieve (markdown real indexado,
+  `top_k=3`, `use_graph=False`): top-k idéntico en `sqlite` vs `chroma`.
+- Tests reales Qdrant/pgvector **skip explícito con motivo** medido:
+  `qdrant: qdrant_client no está instalado en el entorno de test`,
+  `pgvector: psycopg no está instalado en el entorno de test` (se ejecutan si
+  hay `QDRANT_URL`/`PGVECTOR_DSN` + librería).
+- Suite completa: **82 passed, 2 skipped** en 8.46 s.

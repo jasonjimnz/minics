@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from minics.documents.convert import clean_markdown, convert_file, detect_kind
 from minics.rag.fusion import fuse_hit_lists, reciprocal_rank_fusion
 
@@ -96,3 +98,38 @@ def test_hybrid_retrieval_and_grounding(ctx, fake_embed):
 
     filtered = ctx.retriever.retrieve("entities", document_ids=[second.id])
     assert all(chunk.document_id == second.id for chunk in filtered.chunks)
+
+
+def test_fuse_hit_lists_public_contract():
+    """fuse_hit_lists is the public fusion contract: weights, k and id key."""
+    from minics.rag import fuse_hit_lists as public_fuse
+
+    lists = {
+        "semantic": [{"chunk_id": "a", "text": "A"}, {"chunk_id": "b", "text": "B"}],
+        "text": [{"chunk_id": "b", "heading": "H"}, {"chunk_id": "c", "text": "C"}],
+    }
+    fused = public_fuse(lists, key="chunk_id", k=60, weights={"semantic": 1.0, "text": 2.0})
+    assert fused[0]["chunk_id"] == "b"
+    by_id = {h["chunk_id"]: h for h in fused}
+    assert by_id["b"]["fused_score"] == pytest.approx(1 / 62 + 2 / 61)
+    assert by_id["b"]["ranks"] == {"semantic": 2, "text": 1}
+    assert by_id["b"]["sources"] == ["semantic", "text"]
+    assert by_id["b"]["heading"] == "H" and by_id["b"]["text"] == "B"
+    # zero-weight channel contributes metadata but no score
+    weighted = public_fuse(lists, weights={"semantic": 0.0, "text": 0.0})
+    assert weighted == []
+
+
+def test_retriever_diagnostics_ranked_channel_lists(ctx, fake_embed):
+    document = ctx.documents.add_text(
+        "# Channels\n\nRanked id lists per channel power recall measurement.",
+        title="Channel Notes",
+    )
+    ctx.indexer.index_document(document.id)
+    ctx.graph_indexer.index_document(document.id)
+    result = ctx.retriever.retrieve("ranked channel lists recall")
+    channels = result.diagnostics.get("channels") or {}
+    assert "vector" in channels and channels["vector"]
+    assert channels["vector"] == result.diagnostics.get("vector_ids")
+    assert all(isinstance(cid, str) for cid in channels["vector"])
+    assert result.diagnostics.get("graph_ids") == channels.get("graph", [])

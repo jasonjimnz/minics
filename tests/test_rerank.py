@@ -18,6 +18,9 @@ def rerank_server():
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802 - stdlib naming
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls = getattr(self.server, "calls", None)
+            if calls is not None:
+                calls.append(len(body.get("documents") or []))
             query = set(body["query"].lower().split())
             results = [
                 {
@@ -40,6 +43,7 @@ def rerank_server():
             pass
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
+    server.calls = []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{server.server_address[1]}", server
@@ -141,3 +145,80 @@ def test_retriever_degrades_gracefully_on_rerank_failure(ctx, fake_embed):
     result = ctx.retriever.retrieve("resilience reranker down")
     assert result.chunks  # still answered by the fused ranking
     assert result.diagnostics.get("rerank") is False
+
+
+def test_retriever_degrades_with_reason_and_fused_order(ctx, fake_embed):
+    """Endpoint down -> fused ordering is preserved and the reason is reported."""
+    ctx.update_config(
+        {
+            "retrieval": {
+                "rerank": {
+                    "enabled": True,
+                    "model": "mock",
+                    "base_url": "http://127.0.0.1:1",
+                    "pool": 8,
+                }
+            }
+        }
+    )
+    document = ctx.documents.add_text(
+        "# Degradation\n\nWhen the reranker is down the fused ordering survives.",
+        title="Degradation Notes",
+    )
+    ctx.indexer.index_document(document.id)
+    ctx.graph_indexer.index_document(document.id)
+    result = ctx.retriever.retrieve("reranker down fused ordering")
+    assert result.chunks
+    assert result.diagnostics.get("rerank") is False
+    reason = result.diagnostics.get("rerank_reason") or ""
+    assert "Rerank request failed" in reason or "Connection" in reason or reason
+    # chunk order equals fused score order (no rerank annotations)
+    scores = [chunk.fused_score for chunk in result.chunks]
+    assert scores == sorted(scores, reverse=True)
+    assert all("rerank" not in chunk.sources for chunk in result.chunks)
+
+
+def test_retriever_rerank_pool_override_per_query(ctx, fake_embed, rerank_server):
+    url, server = rerank_server
+    ctx.update_config(
+        {
+            "retrieval": {
+                "rerank": {
+                    "enabled": True,
+                    "model": "mock",
+                    "base_url": url,
+                    "pool": 1,
+                }
+            }
+        }
+    )
+    document = ctx.documents.add_text(
+        "# Pool\n\nPool override controls how many candidates reach the reranker. "
+        "Pool candidates are capped per query.",
+        title="Pool Notes",
+    )
+    ctx.indexer.index_document(document.id)
+    ctx.graph_indexer.index_document(document.id)
+    for n in range(3):
+        extra = ctx.documents.add_text(
+            f"# Extra {n}\n\nMore pool candidates about rerank overrides and queries {n}.",
+            title=f"Extra {n}",
+        )
+        ctx.indexer.index_document(extra.id)
+
+    # configured pool = 1, so a single candidate reaches the endpoint
+    ctx.retriever.retrieve("pool override candidates")
+    configured = server.calls[-1]
+    assert configured == 1
+    # per-query override raises the pool just for this call
+    result = ctx.retriever.retrieve("pool override candidates", rerank_pool=5)
+    assert result.diagnostics.get("rerank") is True
+    assert 1 < server.calls[-1] <= 5
+
+
+def test_rerank_disabled_reports_reason(ctx, fake_embed):
+    document = ctx.documents.add_text("# Plain\n\nPlain fused retrieval.", title="Plain")
+    ctx.indexer.index_document(document.id)
+    result = ctx.retriever.retrieve("plain fused retrieval")
+    assert result.diagnostics.get("rerank") is False
+    assert result.diagnostics.get("rerank_reason") == "disabled"

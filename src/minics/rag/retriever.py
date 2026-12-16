@@ -103,6 +103,16 @@ class RetrievalResult:
         return "\n\n".join(blocks)
 
 
+def _hit_ids(hits: Sequence[dict[str, Any]]) -> list[str]:
+    """Extract ordered hit identifiers (same rule as :func:`fuse_hit_lists`)."""
+    out: list[str] = []
+    for hit in hits:
+        identifier = str(hit.get("chunk_id") or hit.get("id") or "")
+        if identifier:
+            out.append(identifier)
+    return out
+
+
 class HybridRetriever(Service):
     """Dense + graph retrieval fused with RRF."""
 
@@ -123,6 +133,7 @@ class HybridRetriever(Service):
         use_graph: bool | None = None,
         document_ids: Sequence[int] | None = None,
         candidates: int | None = None,
+        rerank_pool: int | None = None,
     ) -> RetrievalResult:
         settings = self.config.retrieval
         use_rag = settings.use_rag if use_rag is None else use_rag
@@ -139,12 +150,20 @@ class HybridRetriever(Service):
             if vector_hits:
                 rankings["vector"] = vector_hits
             result.diagnostics["vector_hits"] = len(vector_hits)
+            result.diagnostics["vector_ids"] = _hit_ids(vector_hits)
 
         if use_graph:
             graph_hits = self._graph_search(query, candidates, allowed)
             if graph_hits:
                 rankings["graph"] = graph_hits
             result.diagnostics["graph_hits"] = len(graph_hits)
+            result.diagnostics["graph_ids"] = _hit_ids(graph_hits)
+
+        # Ranked id lists per channel (ordered best-first) for per-channel
+        # recall measurement in evaluation harnesses.
+        result.diagnostics["channels"] = {
+            name: _hit_ids(hits) for name, hits in rankings.items()
+        }
 
         if not rankings:
             return result
@@ -160,7 +179,13 @@ class HybridRetriever(Service):
         # fused ordering when the endpoint is missing or fails.
         rerank_applied = False
         if self.config.rerank_ready:
-            fused, rerank_applied = self._rerank(query, fused, top_k)
+            fused, rerank_applied, reason = self._rerank(
+                query, fused, top_k, pool=rerank_pool
+            )
+            if not rerank_applied and reason:
+                result.diagnostics["rerank_reason"] = reason
+        else:
+            result.diagnostics["rerank_reason"] = "disabled"
         result.diagnostics["rerank"] = rerank_applied
 
         fused = fused[:top_k]
@@ -217,40 +242,49 @@ class HybridRetriever(Service):
 
     # -- reranking -------------------------------------------------------
     def _rerank(
-        self, query: str, fused: list[dict[str, Any]], top_k: int
-    ) -> tuple[list[dict[str, Any]], bool]:
+        self,
+        query: str,
+        fused: list[dict[str, Any]],
+        top_k: int,
+        *,
+        pool: int | None = None,
+    ) -> tuple[list[dict[str, Any]], bool, str | None]:
         """Reorder ``fused`` hits with the configured reranker.
 
-        Returns the (possibly unchanged) hit list plus whether reranking was
-        actually applied.  Any endpoint failure falls back to fused order.
+        Returns ``(hits, applied, reason)``.  ``pool`` overrides the configured
+        ``retrieval.rerank.pool`` for this query only.  Any endpoint failure
+        falls back to the fused ordering and reports why in ``reason``.
         """
         settings = self.config.retrieval.rerank
-        pool = fused[: settings.pool]
+        pool_size = int(pool) if pool is not None else settings.pool
+        if pool_size < 1:
+            return fused, False, "invalid_pool"
+        pool_hits = fused[:pool_size]
         texts: list[str] = []
-        for hit in pool:
+        for hit in pool_hits:
             heading = str(hit.get("heading") or "")
             body = str(hit.get("document") or hit.get("text") or "")
             texts.append(f"{heading}\n{body}".strip()[:4000])
         if not texts:
-            return fused, False
+            return fused, False, "no_candidates"
         try:
             ranked = rerank_docs(query, texts, self.config, top_n=top_k)
         except LLMError as exc:
             self.emit("retrieval.rerank_failed", str(exc), level="warning")
-            return fused, False
+            return fused, False, str(exc)
         if not ranked:
-            return fused, False
+            return fused, False, "empty_response"
         reordered: list[dict[str, Any]] = []
         for position, item in enumerate(ranked, start=1):
-            hit = dict(pool[int(item["index"])])
+            hit = dict(pool_hits[int(item["index"])])
             hit["rerank_score"] = float(item["score"])
             hit.setdefault("ranks", {})["rerank"] = position
             hit.setdefault("sources", []).append("rerank")
             reordered.append(hit)
         # Keep any fused hits beyond the reranked pool untouched, after the
         # reranked head, so no candidate is silently dropped.
-        tail = [h for h in fused[len(pool) :] if h not in reordered]
-        return reordered + tail, True
+        tail = [h for h in fused[len(pool_hits) :] if h not in reordered]
+        return reordered + tail, True, None
 
     # -- enrichment ------------------------------------------------------
     def _enrich(self, fused: list[dict[str, Any]]) -> list[RetrievedChunk]:

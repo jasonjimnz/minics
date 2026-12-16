@@ -43,10 +43,28 @@ def fuse_hit_lists(
     k: int = 60,
     weights: Mapping[str, float] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fuse lists of hit dicts, merging their metadata.
+    """Fuse lists of hit dicts with weighted Reciprocal Rank Fusion.
 
-    Returns hits sorted by fused score, each annotated with ``fused_score``,
-    ``ranks`` and ``sources``.
+    Public, stable contract (semver: additions only) — both the local MiniCS
+    retriever and external apps (e.g. Legal Tyness production retrieval) call
+    this function so there is a single fusion implementation.
+
+    Args:
+        rankings: ``{channel_name: [hit, ...]}`` ordered best-first. Each hit
+            is a mapping; its identifier is ``hit[key]`` (falling back to
+            ``hit["id"]``). Hits without an identifier are ignored.
+        key: Identifier field used to merge hits across channels.
+        k: RRF smoothing constant (default 60). Larger ``k`` flattens the
+            influence of the very top of each ranked list.
+        weights: Optional per-channel weights (default 1.0). Channels with
+            weight ``<= 0`` still contribute their metadata/ranks but add no
+            score (so they do not change ordering).
+
+    Returns:
+        Hits sorted by descending fused score, one dict per unique identifier,
+        with metadata merged from all occurrences and three annotations:
+        ``fused_score`` (float), ``ranks`` ({channel: 1-based rank}) and
+        ``sources`` (ordered channel names).
     """
     scores: dict[str, float] = {}
     ranks: dict[str, dict[str, int]] = {}

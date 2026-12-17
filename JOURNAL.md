@@ -935,3 +935,33 @@ capacidades incompleta).
   - `Deploy docs to GitHub Pages` (run `50086195732`, 41s): build + deploy de
     las **27 páginas** (incluye eval, cache, observability, mcp, public-api,
     migration-stores).
+
+## M5 — Imagen GHCR real + CI de contenedores (2026-12-17)
+
+- **Brecha detectada:** `docs/docker.md`, `README.md` y
+  `docker-compose.ghcr.yml` documentaban `docker pull
+  ghcr.io/jasonjimnz/minics:0.9.0/:latest`, pero en GHCR **no existía ningún
+  package de contenedores** de la cuenta (`gh api user/packages?package_type=CONTAINER`
+  → `[]`) y no había workflow que hiciera build/push (solo `tests.yml` y
+  `docs.yml`). El «imagen publicada ✅» de la matriz M3 era documentación sin
+  evidencia.
+- **Publicación manual desde la GX10 (2026-12-17):**
+  - `docker build -t ghcr.io/jasonjimnz/minics:0.9.0 .` →
+    `sha256:511551684f61…` (imagen 776 MB).
+  - `docker login ghcr.io` (token gh) + `docker push` →
+    `0.9.0: digest sha256:8fab93b0edc2…` y `latest: digest sha256:8fab93b0edc2…`.
+  - Verificación en el registro: `docker manifest inspect` → **OK en ambas
+    tags**.
+  - Smoke de la imagen publicada: `docker run -d -p 18765:8765
+    ghcr.io/jasonjimnz/minics:0.9.0` → `GET /healthz` →
+    `{"ok":true,"version":"0.9.0"}`, health del contenedor `healthy`;
+    contenedor retirado tras el smoke.
+- **CI de contenedores (nuevo):** `.github/workflows/docker.yml` —
+  `permissions: packages:write`; push a tag `v*.*.*` →
+  `ghcr.io/jasonjimnz/minics:<versión sin v>`; `workflow_dispatch` → `:latest`;
+  buildx + cache `type=gh,scope=minics`. A partir de aquí cada release publica
+  su imagen sin tocar la máquina.
+- **Nota de proceso:** la matriz de `docs/docker.md` ahora sí corresponde a
+  una imagen real y verificable; el gate de la regla de oro (cada cifra apunta
+  a evidencia) se aplica también a las imágenes: build, digest, manifest y
+  smoke quedan en esta entrada.

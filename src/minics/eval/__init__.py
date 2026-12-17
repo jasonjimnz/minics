@@ -1,4 +1,7 @@
-"""Embedded evaluation harness for MiniCS retrieval pipelines.
+"""Embedded evaluation harness — **public API** (semver from 0.8.0).
+
+Everything listed in ``__all__`` below is the declared public evaluation contract
+(golden spans, metrics, JSON report, baseline snapshot and regression gate).
 
     from minics.eval import EvalSuite, GoldenQuery, GoldenSpan
 

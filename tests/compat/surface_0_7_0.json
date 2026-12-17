@@ -1,0 +1,4545 @@
+{
+  "modules": {
+    "minics.eval": {
+      "__all__": [
+        "BaselineSnapshot",
+        "CompareResult",
+        "EvalReport",
+        "EvalSuite",
+        "GateResult",
+        "GoldenQuery",
+        "GoldenSpan",
+        "QUALITY_METRICS",
+        "QueryMetrics",
+        "TIMING_METRICS",
+        "check_regression",
+        "coerce_golden",
+        "compare_reports",
+        "hit_unit_label",
+        "load_baseline",
+        "normalize_unit",
+        "save_baseline",
+        "units_match"
+      ],
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/eval/__init__.py",
+      "symbols": {
+        "BaselineSnapshot": {
+          "fields": null,
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "report"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "runs"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "delta"
+            }
+          ]
+        },
+        "CompareResult": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "max_abs_delta": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "deltas"
+            }
+          ]
+        },
+        "EvalReport": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "stable_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "stable_json": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "stable_metrics": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "to_json": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": "'default'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "suite"
+            },
+            {
+              "default": "5",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "k"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "queries"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metrics"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metadata"
+            }
+          ]
+        },
+        "EvalSuite": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "run": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "snapshot_baseline": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "path"
+              },
+              {
+                "default": "2",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "runs"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "retriever"
+            },
+            {
+              "default": "5",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "k"
+            },
+            {
+              "default": "'default'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "suite_name"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "valid_refs"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "metadata"
+            }
+          ]
+        },
+        "GateResult": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "passed"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "regressions"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "deltas"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "tolerance"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "baseline_metrics"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "current_metrics"
+            }
+          ]
+        },
+        "GoldenQuery": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "query"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "spans"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "out_of_corpus"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metadata"
+            }
+          ]
+        },
+        "GoldenSpan": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "matches": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "hit"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "doc_id"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit_id"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "start"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "end"
+            }
+          ]
+        },
+        "QUALITY_METRICS": {
+          "kind": "constant",
+          "value": "('recall_at_k', 'precision_at_k', 'valid_citation_rate', 'honesty_rate', 'context_tokens_mean')",
+          "value_type": "tuple"
+        },
+        "QueryMetrics": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "query"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "k"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "top_k_hits"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden_spans"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "covered_spans"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "recall_at_k"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "precision_at_k"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "citations_total"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "citations_valid"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "honest"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ttfb_ms"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "total_ms"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "context_tokens"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "out_of_corpus"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "returned_ids"
+            }
+          ]
+        },
+        "TIMING_METRICS": {
+          "kind": "constant",
+          "value": "('ttfb_ms_mean', 'total_ms_mean', 'ttfb_ms_p95', 'total_ms_p95')",
+          "value_type": "tuple"
+        },
+        "check_regression": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "report"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "baseline"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "tolerance"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "metrics"
+            }
+          ]
+        },
+        "coerce_golden": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden"
+            }
+          ]
+        },
+        "compare_reports": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "current"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "reference"
+            }
+          ]
+        },
+        "hit_unit_label": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "hit"
+            }
+          ]
+        },
+        "load_baseline": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            }
+          ]
+        },
+        "normalize_unit": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "value"
+            }
+          ]
+        },
+        "save_baseline": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "report"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            }
+          ]
+        },
+        "units_match": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "candidate"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden"
+            }
+          ]
+        }
+      }
+    },
+    "minics.eval.golden": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/eval/golden.py",
+      "symbols": {
+        "GoldenQuery": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "query"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "spans"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "out_of_corpus"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metadata"
+            }
+          ]
+        },
+        "GoldenSpan": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "matches": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "hit"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "doc_id"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit_id"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "start"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "end"
+            }
+          ]
+        },
+        "coerce_golden": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden"
+            }
+          ]
+        },
+        "hit_unit_label": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "hit"
+            }
+          ]
+        },
+        "normalize_unit": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "value"
+            }
+          ]
+        },
+        "units_match": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "candidate"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden"
+            }
+          ]
+        }
+      }
+    },
+    "minics.eval.report": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/eval/report.py",
+      "symbols": {
+        "CompareResult": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "max_abs_delta": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "deltas"
+            }
+          ]
+        },
+        "EvalReport": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "stable_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "stable_json": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "stable_metrics": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "to_json": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": "'default'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "suite"
+            },
+            {
+              "default": "5",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "k"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "queries"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metrics"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metadata"
+            }
+          ]
+        },
+        "GateResult": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "passed"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "regressions"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "deltas"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "tolerance"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "baseline_metrics"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "current_metrics"
+            }
+          ]
+        },
+        "QUALITY_METRICS": {
+          "kind": "constant",
+          "value": "('recall_at_k', 'precision_at_k', 'valid_citation_rate', 'honesty_rate', 'context_tokens_mean')",
+          "value_type": "tuple"
+        },
+        "QueryMetrics": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "from_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "cls"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "data"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "query"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "k"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "top_k_hits"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden_spans"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "covered_spans"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "recall_at_k"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "precision_at_k"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "citations_total"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "citations_valid"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "honest"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ttfb_ms"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "total_ms"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "context_tokens"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "out_of_corpus"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "returned_ids"
+            }
+          ]
+        },
+        "TIMING_METRICS": {
+          "kind": "constant",
+          "value": "('ttfb_ms_mean', 'total_ms_mean', 'ttfb_ms_p95', 'total_ms_p95')",
+          "value_type": "tuple"
+        },
+        "check_regression": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "report"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "baseline"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "tolerance"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "metrics"
+            }
+          ]
+        },
+        "compare_reports": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "current"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "reference"
+            }
+          ]
+        },
+        "load_baseline": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            }
+          ]
+        },
+        "save_baseline": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "report"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            }
+          ]
+        }
+      }
+    },
+    "minics.eval.suite": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/eval/suite.py",
+      "symbols": {
+        "BaselineSnapshot": {
+          "fields": null,
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "report"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "runs"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "delta"
+            }
+          ]
+        },
+        "EvalSuite": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "run": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "snapshot_baseline": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "path"
+              },
+              {
+                "default": "2",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "runs"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "golden"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "retriever"
+            },
+            {
+              "default": "5",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "k"
+            },
+            {
+              "default": "'default'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "suite_name"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "valid_refs"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "metadata"
+            }
+          ]
+        }
+      }
+    },
+    "minics.proxy": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/proxy/__init__.py",
+      "symbols": {}
+    },
+    "minics.proxy.app": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/proxy/app.py",
+      "symbols": {
+        "GROUNDING_TEMPLATE": {
+          "kind": "constant",
+          "value": "'Use the reference material below to answer.\\n\\n- Cite sources inline as [n] matching the numbered references.\\n- If the material does not contain the answer, say so and answer from general knowledge.\\n- Never contradict the reference material.\\n\\nReferences:\\n{context}\\n'",
+          "value_type": "str"
+        },
+        "create_proxy_app": {
+          "kind": "function",
+          "params": [
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ctx"
+            }
+          ]
+        },
+        "run_proxy": {
+          "kind": "function",
+          "params": [
+            {
+              "default": "'127.0.0.1'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "host"
+            },
+            {
+              "default": "8766",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "port"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "home"
+            },
+            {
+              "default": "'info'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "log_level"
+            }
+          ]
+        }
+      }
+    },
+    "minics.proxy.grounding": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/proxy/grounding.py",
+      "symbols": {
+        "HONESTY_PHRASE": {
+          "kind": "constant",
+          "value": "'no hay información en el sistema'",
+          "value_type": "str"
+        },
+        "build_context_blocks": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "chunks"
+            },
+            {
+              "default": "24000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_context_tokens"
+            }
+          ]
+        },
+        "candidate_from_chunk": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "chunk"
+            }
+          ]
+        },
+        "context_tokens": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "context"
+            }
+          ]
+        },
+        "hybrid_system_prompt": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "context"
+            }
+          ]
+        },
+        "parse_citations": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "answer"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "sources"
+            }
+          ]
+        },
+        "source_from_candidate": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "candidate"
+            }
+          ]
+        },
+        "strict_system_prompt": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "context"
+            }
+          ]
+        }
+      }
+    },
+    "minics.proxy.schemas": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/proxy/schemas.py",
+      "symbols": {
+        "ChatCompletionRequest": {
+          "fields": {
+            "max_tokens": {
+              "annotation": "int | None",
+              "required": false
+            },
+            "messages": {
+              "annotation": "list[minics.proxy.schemas.ChatMessage]",
+              "required": true
+            },
+            "minics": {
+              "annotation": "minics.proxy.schemas.MinicsOptions | None",
+              "required": false
+            },
+            "model": {
+              "annotation": "str | None",
+              "required": false
+            },
+            "rag": {
+              "annotation": "minics.proxy.schemas.RagOptions | None",
+              "required": false
+            },
+            "stop": {
+              "annotation": "str | list[str] | None",
+              "required": false
+            },
+            "stream": {
+              "annotation": "<class 'bool'>",
+              "required": false
+            },
+            "temperature": {
+              "annotation": "float | None",
+              "required": false
+            },
+            "top_p": {
+              "annotation": "float | None",
+              "required": false
+            },
+            "user": {
+              "annotation": "str | None",
+              "required": false
+            }
+          },
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "model"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "KEYWORD_ONLY",
+              "name": "messages"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "stream"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "temperature"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "top_p"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_tokens"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "stop"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "user"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "minics"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "rag"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "VAR_KEYWORD",
+              "name": "extra_data"
+            }
+          ]
+        },
+        "ChatMessage": {
+          "fields": {
+            "content": {
+              "annotation": "typing.Any",
+              "required": false
+            },
+            "name": {
+              "annotation": "str | None",
+              "required": false
+            },
+            "role": {
+              "annotation": "<class 'str'>",
+              "required": true
+            }
+          },
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "KEYWORD_ONLY",
+              "name": "role"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "content"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "name"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "VAR_KEYWORD",
+              "name": "extra_data"
+            }
+          ]
+        },
+        "MinicsOptions": {
+          "fields": {
+            "document_ids": {
+              "annotation": "list[int] | None",
+              "required": false
+            },
+            "max_context_chars": {
+              "annotation": "<class 'int'>",
+              "required": false
+            },
+            "top_k": {
+              "annotation": "int | None",
+              "required": false
+            },
+            "use_graph": {
+              "annotation": "<class 'bool'>",
+              "required": false
+            },
+            "use_grounding": {
+              "annotation": "<class 'bool'>",
+              "required": false
+            },
+            "use_rag": {
+              "annotation": "<class 'bool'>",
+              "required": false
+            }
+          },
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": "True",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "use_rag"
+            },
+            {
+              "default": "True",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "use_graph"
+            },
+            {
+              "default": "True",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "use_grounding"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "top_k"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "document_ids"
+            },
+            {
+              "default": "8000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_context_chars"
+            }
+          ]
+        },
+        "ModelListResponse": {
+          "fields": {
+            "data": {
+              "annotation": "list[minics.proxy.schemas.ModelObject]",
+              "required": true
+            },
+            "object": {
+              "annotation": "typing.Literal['list']",
+              "required": false
+            }
+          },
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": "'list'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "object"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "KEYWORD_ONLY",
+              "name": "data"
+            }
+          ]
+        },
+        "ModelObject": {
+          "fields": {
+            "created": {
+              "annotation": "<class 'int'>",
+              "required": false
+            },
+            "id": {
+              "annotation": "<class 'str'>",
+              "required": true
+            },
+            "object": {
+              "annotation": "typing.Literal['model']",
+              "required": false
+            },
+            "owned_by": {
+              "annotation": "<class 'str'>",
+              "required": false
+            }
+          },
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "KEYWORD_ONLY",
+              "name": "id"
+            },
+            {
+              "default": "'model'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "object"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "created"
+            },
+            {
+              "default": "'minics'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "owned_by"
+            }
+          ]
+        },
+        "RagOptions": {
+          "fields": {
+            "collection": {
+              "annotation": "str | None",
+              "required": false
+            },
+            "document_ids": {
+              "annotation": "list[int] | None",
+              "required": false
+            },
+            "grounding": {
+              "annotation": "typing.Literal['strict', 'hybrid']",
+              "required": false
+            },
+            "max_context": {
+              "annotation": "<class 'int'>",
+              "required": false
+            },
+            "rerank": {
+              "annotation": "bool | None",
+              "required": false
+            },
+            "top_k": {
+              "annotation": "<class 'int'>",
+              "required": false
+            }
+          },
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "collection"
+            },
+            {
+              "default": "12",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "top_k"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "rerank"
+            },
+            {
+              "default": "24000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_context"
+            },
+            {
+              "default": "'strict'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "grounding"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "document_ids"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "VAR_KEYWORD",
+              "name": "extra_data"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag": {
+      "__all__": [
+        "DEFAULT_COLLECTION",
+        "Chunk",
+        "Hierarchy",
+        "HybridRetriever",
+        "RetrievalResult",
+        "RetrievedChunk",
+        "VectorStore",
+        "VectorStoreError",
+        "build_grounding_block",
+        "estimate_tokens",
+        "fuse_hit_lists",
+        "normalise",
+        "precept_label",
+        "reciprocal_rank_fusion",
+        "split_hierarchical",
+        "split_markdown",
+        "split_text"
+      ],
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/__init__.py",
+      "symbols": {
+        "Chunk": {
+          "fields": null,
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "index"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "heading"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "tokens"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metadata"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": "'chunk'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "level"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_key"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "key"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "start"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "end"
+            }
+          ]
+        },
+        "DEFAULT_COLLECTION": {
+          "kind": "constant",
+          "value": "'minics'",
+          "value_type": "str"
+        },
+        "Hierarchy": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "parent_for": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "unit"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "units"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parents"
+            }
+          ]
+        },
+        "HybridRetriever": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "index_summary": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "retrieve": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "query"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "top_k"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "use_rag"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "use_graph"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "document_ids"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "candidates"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "rerank_pool"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "use_rerank"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "collection"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ctx"
+            }
+          ]
+        },
+        "RetrievalResult": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "citations": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "context_text": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "8000",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "max_chars"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "max_chunks"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "query"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "chunks"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "used_rag"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "used_graph"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "diagnostics"
+            }
+          ]
+        },
+        "RetrievedChunk": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "citation": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "chunk_id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "document_id"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "document_title"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "index"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "heading"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "vector_score"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "graph_score"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "fused_score"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "rerank_score"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ranks"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "sources"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "entities"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": "'chunk'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "level"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "start_offset"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "end_offset"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_id"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_text"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_heading"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "route"
+            },
+            {
+              "default": "'no especificado'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "vigencia"
+            }
+          ]
+        },
+        "VectorStore": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "all_ids": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "close": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "count": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "delete": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "where"
+              }
+            ],
+            "delete_document": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "document_id"
+              }
+            ],
+            "embeddings": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "exists": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "get": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "query": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embedding"
+              },
+              {
+                "default": "8",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "n_results"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "where"
+              }
+            ],
+            "reset": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "upsert": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embeddings"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "documents"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "metadatas"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            },
+            {
+              "default": "'minics'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "collection"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "dimension"
+            },
+            {
+              "default": "'chroma'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "backend"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "VAR_KEYWORD",
+              "name": "options"
+            }
+          ]
+        },
+        "VectorStoreError": {
+          "fields": null,
+          "kind": "class",
+          "methods": {},
+          "params": null
+        },
+        "build_grounding_block": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "result"
+            },
+            {
+              "default": "8000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_chars"
+            }
+          ]
+        },
+        "estimate_tokens": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            }
+          ]
+        },
+        "fuse_hit_lists": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "rankings"
+            },
+            {
+              "default": "'chunk_id'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "key"
+            },
+            {
+              "default": "60",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "k"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "weights"
+            }
+          ]
+        },
+        "normalise": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "scores"
+            }
+          ]
+        },
+        "precept_label": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "title"
+            }
+          ]
+        },
+        "reciprocal_rank_fusion": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "rankings"
+            },
+            {
+              "default": "60",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "k"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "weights"
+            }
+          ]
+        },
+        "split_hierarchical": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "markdown"
+            },
+            {
+              "default": "1000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_size"
+            },
+            {
+              "default": "150",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_overlap"
+            }
+          ]
+        },
+        "split_markdown": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "markdown"
+            },
+            {
+              "default": "1000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_size"
+            },
+            {
+              "default": "150",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_overlap"
+            }
+          ]
+        },
+        "split_text": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            },
+            {
+              "default": "1000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_size"
+            },
+            {
+              "default": "150",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_overlap"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag.chunking": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/chunking.py",
+      "symbols": {
+        "Chunk": {
+          "fields": null,
+          "kind": "class",
+          "methods": {},
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "index"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "heading"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "tokens"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "metadata"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": "'chunk'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "level"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_key"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "key"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "start"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "end"
+            }
+          ]
+        },
+        "DEFAULT_HEADERS": {
+          "kind": "constant",
+          "value": "(('#', 'h1'), ('##', 'h2'), ('###', 'h3'), ('####', 'h4'))",
+          "value_type": "tuple"
+        },
+        "Hierarchy": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "parent_for": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "unit"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "units"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parents"
+            }
+          ]
+        },
+        "estimate_tokens": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            }
+          ]
+        },
+        "precept_label": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "title"
+            }
+          ]
+        },
+        "split_hierarchical": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "markdown"
+            },
+            {
+              "default": "1000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_size"
+            },
+            {
+              "default": "150",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_overlap"
+            }
+          ]
+        },
+        "split_markdown": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "markdown"
+            },
+            {
+              "default": "1000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_size"
+            },
+            {
+              "default": "150",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_overlap"
+            }
+          ]
+        },
+        "split_text": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            },
+            {
+              "default": "1000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_size"
+            },
+            {
+              "default": "150",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "chunk_overlap"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag.contextual": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/contextual.py",
+      "symbols": {
+        "ContextualizedUnit": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "chunk_id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "identity"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "contextual_text"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "source_text"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "used_llm"
+            }
+          ]
+        },
+        "IDENTITY_PROMPT": {
+          "kind": "constant",
+          "value": "'<documento>{document}</documento>\\n<ruta>{route}</ruta>\\n<unidad>{unit}</unidad>\\n<texto>{text}</texto>\\n\\nEscribe SOLO una frase breve de identidad (máximo 25 palabras) que sitúe esta\\nunidad dentro del documento: menciona el documento, la ruta/sección y la unidad\\n(artículo/precepto) y el tema. No añadas explicaciones ni comillas.'",
+          "value_type": "str"
+        },
+        "contextualize_units": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "doc"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "units"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "llm"
+            },
+            {
+              "default": "6000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_chars"
+            }
+          ]
+        },
+        "create_env_contextualizer": {
+          "kind": "function",
+          "params": [
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "env"
+            }
+          ]
+        },
+        "fallback_identity": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "document_title"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "route"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            },
+            {
+              "default": "25",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_words"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag.fusion": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/fusion.py",
+      "symbols": {
+        "fuse_hit_lists": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "rankings"
+            },
+            {
+              "default": "'chunk_id'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "key"
+            },
+            {
+              "default": "60",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "k"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "weights"
+            }
+          ]
+        },
+        "normalise": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "scores"
+            }
+          ]
+        },
+        "reciprocal_rank_fusion": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "rankings"
+            },
+            {
+              "default": "60",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "k"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "weights"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag.indexer": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/indexer.py",
+      "symbols": {
+        "DocumentIndexer": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "contextualize_document": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ref"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "llm"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "batch_size"
+              },
+              {
+                "default": "False",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "force"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "progress"
+              }
+            ],
+            "incremental_index": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "llm"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "batch_size"
+              },
+              {
+                "default": "False",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "contextual"
+              },
+              {
+                "default": "False",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "force"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "progress"
+              }
+            ],
+            "index_document": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ref"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "progress"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "job_ctx"
+              }
+            ],
+            "reindex_all": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "progress"
+              }
+            ],
+            "remove_document": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ref"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ctx"
+            }
+          ]
+        },
+        "PARENT_INDEX_OFFSET": {
+          "kind": "constant",
+          "value": "100000",
+          "value_type": "int"
+        },
+        "parent_vector_id_for": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "document_id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_key"
+            }
+          ]
+        },
+        "vector_id_for": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "document_id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "index"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag.retriever": {
+      "__all__": null,
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/retriever.py",
+      "symbols": {
+        "HybridRetriever": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "index_summary": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "retrieve": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "query"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "top_k"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "use_rag"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "use_graph"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "document_ids"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "candidates"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "rerank_pool"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "use_rerank"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "collection"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ctx"
+            }
+          ]
+        },
+        "RetrievalResult": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "citations": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "context_text": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "8000",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "max_chars"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "max_chunks"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "query"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "chunks"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "used_rag"
+            },
+            {
+              "default": "False",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "used_graph"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "diagnostics"
+            }
+          ]
+        },
+        "RetrievedChunk": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "citation": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "to_dict": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "chunk_id"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "document_id"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "document_title"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "index"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "heading"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "text"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "vector_score"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "graph_score"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "fused_score"
+            },
+            {
+              "default": "0.0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "rerank_score"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ranks"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "sources"
+            },
+            {
+              "default": "<dataclasses._HAS_DEFAULT_FACTORY_CLASS>",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "entities"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "unit"
+            },
+            {
+              "default": "'chunk'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "level"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "start_offset"
+            },
+            {
+              "default": "0",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "end_offset"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_id"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_text"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "parent_heading"
+            },
+            {
+              "default": "''",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "route"
+            },
+            {
+              "default": "'no especificado'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "vigencia"
+            }
+          ]
+        },
+        "build_grounding_block": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "result"
+            },
+            {
+              "default": "8000",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "max_chars"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag.stores": {
+      "__all__": [
+        "BACKENDS",
+        "DEFAULT_COLLECTION",
+        "ChromaVectorStore",
+        "SQLiteVectorStore",
+        "VectorBackend",
+        "VectorStoreError",
+        "available_backends",
+        "create_vector_store",
+        "where_in"
+      ],
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/stores/__init__.py",
+      "symbols": {
+        "BACKENDS": {
+          "kind": "constant",
+          "value": "('chroma', 'sqlite', 'qdrant', 'pgvector')",
+          "value_type": "tuple"
+        },
+        "ChromaVectorStore": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "all_ids": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "close": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "count": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "delete": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "where"
+              }
+            ],
+            "embeddings": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "exists": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "get": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "query": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embedding"
+              },
+              {
+                "default": "8",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "n_results"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "where"
+              }
+            ],
+            "reset": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "upsert": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embeddings"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "documents"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "metadatas"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            },
+            {
+              "default": "'minics'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "collection"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "dimension"
+            }
+          ]
+        },
+        "DEFAULT_COLLECTION": {
+          "kind": "constant",
+          "value": "'minics'",
+          "value_type": "str"
+        },
+        "SQLiteVectorStore": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "all_ids": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "close": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "count": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "delete": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "where"
+              }
+            ],
+            "embeddings": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "exists": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "get": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "query": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embedding"
+              },
+              {
+                "default": "8",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "n_results"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "where"
+              }
+            ],
+            "reset": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "upsert": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embeddings"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "documents"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "metadatas"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            },
+            {
+              "default": "'minics'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "collection"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "dimension"
+            }
+          ]
+        },
+        "VectorBackend": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "all_ids": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "close": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "count": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "delete": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "where"
+              }
+            ],
+            "delete_document": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "document_id"
+              }
+            ],
+            "embeddings": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "exists": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "get": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "query": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embedding"
+              },
+              {
+                "default": "8",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "n_results"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "where"
+              }
+            ],
+            "reset": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "upsert": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embeddings"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "documents"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "metadatas"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": "'minics'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "collection"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "dimension"
+            }
+          ]
+        },
+        "VectorStoreError": {
+          "fields": null,
+          "kind": "class",
+          "methods": {},
+          "params": null
+        },
+        "available_backends": {
+          "kind": "function",
+          "params": []
+        },
+        "create_vector_store": {
+          "kind": "function",
+          "params": [
+            {
+              "default": "'chroma'",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "backend"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            },
+            {
+              "default": "'minics'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "collection"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "dimension"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "VAR_KEYWORD",
+              "name": "options"
+            }
+          ]
+        },
+        "where_in": {
+          "kind": "function",
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "ids"
+            }
+          ]
+        }
+      }
+    },
+    "minics.rag.vectorstore": {
+      "__all__": [
+        "BACKENDS",
+        "DEFAULT_COLLECTION",
+        "VectorStore",
+        "VectorStoreError"
+      ],
+      "exists": true,
+      "file": "/home/jason/.hermes/cache/scratch/minics-compat-v0.7.0-kbgoh21f/src/minics/rag/vectorstore.py",
+      "symbols": {
+        "BACKENDS": {
+          "kind": "constant",
+          "value": "('chroma', 'sqlite', 'qdrant', 'pgvector')",
+          "value_type": "tuple"
+        },
+        "DEFAULT_COLLECTION": {
+          "kind": "constant",
+          "value": "'minics'",
+          "value_type": "str"
+        },
+        "VectorStore": {
+          "fields": null,
+          "kind": "class",
+          "methods": {
+            "all_ids": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "close": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "count": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "delete": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "where"
+              }
+            ],
+            "delete_document": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "document_id"
+              }
+            ],
+            "embeddings": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "exists": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "get": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              }
+            ],
+            "query": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embedding"
+              },
+              {
+                "default": "8",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "n_results"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "KEYWORD_ONLY",
+                "name": "where"
+              }
+            ],
+            "reset": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              }
+            ],
+            "upsert": [
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "self"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "ids"
+              },
+              {
+                "default": null,
+                "has_default": false,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "embeddings"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "documents"
+              },
+              {
+                "default": "None",
+                "has_default": true,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "name": "metadatas"
+              }
+            ]
+          },
+          "params": [
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "name": "path"
+            },
+            {
+              "default": "'minics'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "collection"
+            },
+            {
+              "default": "None",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "dimension"
+            },
+            {
+              "default": "'chroma'",
+              "has_default": true,
+              "kind": "KEYWORD_ONLY",
+              "name": "backend"
+            },
+            {
+              "default": null,
+              "has_default": false,
+              "kind": "VAR_KEYWORD",
+              "name": "options"
+            }
+          ]
+        },
+        "VectorStoreError": {
+          "fields": null,
+          "kind": "class",
+          "methods": {},
+          "params": null
+        }
+      }
+    }
+  },
+  "tag": "v0.7.0",
+  "version": "0.7.0"
+}

@@ -1,4 +1,19 @@
-"""Retrieval stack: vector store, graph store, chunking and fusion."""
+"""Retrieval stack — **public API** (semver from 0.8.0; frozen by compat tests).
+
+Everything listed in ``__all__`` below is the declared public retrieval contract:
+hybrid retrieval (`HybridRetriever`, `RetrievalResult`, `RetrievedChunk`,
+`build_grounding_block`), RRF fusion (`fuse_hit_lists`,
+`reciprocal_rank_fusion`, `normalise`), chunking (`Chunk`, `Hierarchy`,
+`split_markdown`, `split_hierarchical`, `split_text`, `estimate_tokens`,
+`precept_label`) and the vector stores (`VectorStore`, `VectorStoreError`,
+`DEFAULT_COLLECTION`).
+
+Submodules under ``minics.rag.*`` (``chunking``, ``fusion``, ``retriever``,
+``vectorstore``, ``contextual``, ``indexer``, ``stores``, ``graph``,
+``entities``) are importable for advanced use; additions to them are
+backward-compatible.  Internal re-exports not listed here are not part of the
+public contract.
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,6 @@
-"""Embedded OpenTelemetry tracing — opt-in via environment, zero import when off.
+"""Embedded OpenTelemetry tracing — **public API** (semver from 0.8.0).
+
+Opt-in via environment, zero OTel import when off.
 
 MiniCS maps its existing retrieval **diagnostics** (0.6.0/0.7.0: per-channel
 hit counts, ranked channel lists, rerank applied/reason, fusion counts) into a

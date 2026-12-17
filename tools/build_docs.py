@@ -71,6 +71,8 @@ PAGES: list[tuple[str, str, str, str]] = [
      "Opt-in OpenTelemetry tracing: span hierarchy, attributes, Phoenix export and verification.", "Running"),
     ("docker", "Docker", "Running MiniCS as a server container: build, volumes, operations.", "Running"),
     ("api", "HTTP API", "Every REST endpoint, the SSE stream, background jobs, error mapping.", "Reference"),
+    ("public-api", "Public API & semver",
+     "Declared public API per module, deprecation policy and 0.7.0 compatibility checks.", "Reference"),
     ("frontend", "Frontend", "The no-build SPA: routing, SSE, theming, markdown renderer, graph canvas.", "Reference"),
     ("storage", "Data & storage", "The ~/.minics store, embedded databases, backups and portability.", "Reference"),
     ("development", "Development", "Dev environment, tests, fixtures, code style, schema migrations.", "Reference"),

@@ -426,3 +426,70 @@ de gate inexistente).
   `opentelemetry-exporter-otlp-proto-http` (dependencia **opcional**, no añadida
   al core ni a `pyproject.toml`; `uv.lock` intacto).
 - Suite completa: **117 passed, 2 skipped** en 28.84 s.
+
+---
+
+## F1 — Semver público + deprecaciones + compatibilidad 0.7.0 (MEJORAS §8)
+
+**Gate:** suite de compatibilidad verde contra el minor anterior; docs de la API
+pública commit. CI pytest integrado en workflow.
+
+**Tests rojos primero:** `tests/test_public_api.py` (9 tests) y
+`tests/test_compat_0_7_0.py` (7 tests) → rojo (8 fallos:
+`minics.proxy` sin re-exports, `minics.deprecation` inexistente, snapshot
+`tests/compat/surface_0_7_0.json` inexistente, `tools/check_compat.py`
+inexistente, workflow CI inexistente).
+
+**Implementación:**
+- `src/minics/deprecation.py`: `deprecated(...)` (funciones y clases, mantiene
+  identidad/isinstance y `functools.wraps`), `warn_deprecated()`,
+  `deprecation_message()`, `validate_deprecation_window()` — regla dura **≥2
+  minors** de aviso antes de quitar (`since=0.8.0` → `removed_in >= 0.10.0`;
+  ventana inválida lanza `ValueError` en la decoración); `DeprecationWarning`
+  con nombre, `since`, `removed_in`, `Use <alternative> instead`, motivo;
+  `stacklevel` apuntando al llamador (verificado en test).
+- API pública declarada: docstrings + `__all__` en `minics.rag`, `minics.eval`
+  (contrato público explícito) y `minics.otel`; `minics.proxy/__init__.py`
+  re-exporta `create_proxy_app`, `run_proxy`, `ChatCompletionRequest`,
+  `ChatMessage`, `MinicsOptions`, `RagOptions`, `ModelObject`,
+  `ModelListResponse` (aditivo).
+- `tools/check_compat.py`: extrae `src/` del tag git `v0.7.0` a un directorio
+  temporal, introspecciona la superficie (16 módulos: `__all__`, símbolos,
+  tipo, firmas con tipos de parámetro/defaults, métodos públicos de clases,
+  campos pydantic, constantes) en subproceso aislado con
+  `PYTHONPATH=<tmp>/src` (mismo intérprete, sin venv nuevo), y la compara con el
+  árbol actual; fallback a snapshot congelado si no hay tag (clones shallow);
+  `--write` genera `tests/compat/surface_0_7_0.json` desde `v0.7.0`; `--json`
+  emite evidencia. Reglas: módulos/símbolos/métodos/campos existentes intactos,
+  mismos kinds y defaults; parámetros nuevos deben ser opcionales; constantes
+  mismo tipo/valor; adiciones reportadas (permitidas).
+- `tests/compat/surface_0_7_0.json`: snapshot congelado de la superficie real de
+  0.7.0 (tag `v0.7.0`, 16 módulos).
+- `tests/test_compat_0_7_0.py`: contratos de comportamiento de 0.7.0 —
+  `fuse_hit_lists` (RRF, pesos, ranks, sources), chunking
+  (`split_markdown`/`split_hierarchical`/`split_text`), `VectorStore`
+  (sqlite: upsert/query/exists/all_ids/embeddings/delete/reset/errores),
+  `HybridRetriever` (`top_k`/`use_rag`/`use_graph`/`document_ids` + claves de
+  `diagnostics`), `contextualize_units`, `EvalSuite`/`EvalReport`
+  (`recall@k`, citas válidas, JSON round-trip, `compare_reports`,
+  `check_regression`), y proxy legacy (`minics` block, `References:` en prompt,
+  streaming con `minics` en el primer chunk).
+- CI: `.github/workflows/tests.yml` (push/PR, Python 3.12, `pip install -e
+  ".[dev]"`, `pytest -q`, `python tools/check_compat.py`, `fetch-depth: 0` para
+  tags).
+- Docs: `docs/public-api.md` (superficie pública declarada por módulo, política
+  semver, deprecaciones ≥2 minors, uso de `check_compat`, patrón de secciones de
+  migración) + página en `tools/build_docs.py`; `CHANGELOG.md` con bloque
+  «Release entry pattern (semver + migration guides)».
+
+**Evidencia medida:**
+- `python tools/check_compat.py` → **OK**: `source=tag v0.7.0`,
+  **16 módulos** comparados, **0 breaking**, **8 adiciones** (solo re-exports de
+  `minics.proxy.__init__`), `frozen_surface_match=True`,
+  `frozen_matches_tag=True`.
+- Compatibilidad con 0.6.0/0.7.0: ningún símbolo/firma/default existente
+  cambió; suite de comportamiento 0.7.0 (7 tests) verde.
+- Mecanismo de deprecación: ventana ≥2 minors aplicada (`0.8.0→0.10.0` OK,
+  `0.8.0→0.9.0` y `0.8.0→0.8.1` → `ValueError`); warning con mensaje de
+  migración y `stacklevel` al llamador.
+- Suite completa: **133 passed, 2 skipped** en 29.00 s.

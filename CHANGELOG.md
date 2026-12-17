@@ -4,6 +4,24 @@ All notable changes to `minichat-studio` (MiniCS) are documented here.
 The project follows [Semantic Versioning](https://semver.org/): the public
 API only grows within a minor series (additions are backward-compatible).
 
+## Release entry pattern (semver + migration guides)
+
+Every release entry uses these sections; the **Migration guide** is mandatory
+whenever a release changes or deprecates anything (additive-only releases state
+that no code changes are required):
+
+```markdown
+## [x.y.0] — YYYY-MM-DD
+### Added
+### Changed
+### Deprecated            (symbol → since → removed in ≥2 minors later → alternative)
+### Migration guide (prev → x.y.0)
+```
+
+Policy and tooling: see `docs/public-api.md` (declared public API, deprecation
+window ≥2 minors enforced by `minics.deprecation`, compatibility check
+`tools/check_compat.py` + `tests/test_compat_0_7_0.py` run in CI).
+
 ## [0.7.0] — 2026-12-17
 
 Ciclo de mejoras F0–F5: eval medido, stores intercambiables, chunking

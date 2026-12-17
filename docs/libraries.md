@@ -35,7 +35,7 @@ well-scoped libraries over frameworks that own your code**.
 
 | Library | Version | Used in | Why |
 | --- | --- | --- | --- |
-| **chromadb** | ≥ 0.5, < 2 | `rag/vectorstore.py` | Embedded, persistent vector database (`PersistentClient`, no server process). Cosine distance space; MiniCS computes embeddings itself and hands vectors over, so model/dimension/batching stay in its own config. Telemetry is disabled via `Settings(anonymized_telemetry=False)`. |
+| **chromadb** | ≥ 0.5, < 2 | `rag/stores/chroma.py` | Default embedded, persistent vector backend (`PersistentClient`, no server process, cosine space, telemetry off). MiniCS computes embeddings itself and hands vectors over, so model/dimension/batching stay in its own config. Other backends need no new mandatory dependency: **SQLite** (stdlib, exact cosine) ships built-in; **Qdrant** (`qdrant-client`) and **pgvector** (`psycopg`) are optional and only imported when selected (`vector_store.backend`). |
 | **ladybug** | ≥ 0.17, < 0.19 | `rag/graph.py` | Embedded property-graph database with a Cypher-like query language (`MERGE`, `MATCH … DELETE`). Single-file storage (`graphdb/minics.graph`). Used for the Document → Chunk → Entity topology and `CO_OCCURS` relationships. |
 
 ## 5. Document conversion
@@ -55,6 +55,15 @@ well-scoped libraries over frameworks that own your code**.
 | **pytest** | ≥ 8.0 | Test runner. `pytest.ini_options` sets `testpaths = ["tests"]`, quiet output. |
 | **pytest-cov** | ≥ 5.0 | Coverage when requested (`pytest --cov`). |
 | **ruff** | ≥ 0.6 | Linter + import sorting. Config: `line-length = 100`, `target-version = "py310"`, rules `E,F,I,W,UP,B` with `B008` ignored (Flask dependency injection in route defaults). |
+| **markdown**, **pygments** | ≥ 3.5 / ≥ 2.17 | Docs site build (`tools/build_docs.py`) and the docs-coverage test. |
+
+## 6b. Optional runtime extras
+
+| Extra / package | Needed for | Notes |
+| --- | --- | --- |
+| `minichat-studio[mcp]` → **mcp** ≥ 1.0 | `minics mcp` MCP server (stdio/http/sse) | Loaded lazily; `import minics.mcp_server` never imports `mcp`; without it `minics mcp` fails with an actionable message while `--autoconfig` still works. |
+| `opentelemetry-sdk` + one OTLP exporter (`opentelemetry-exporter-otlp-proto-grpc` or `…-http`) | Opt-in tracing (`minics.otel`, `docs/observability.md`) | Never imported when tracing is off (`OTEL_EXPORTER_OTLP_ENDPOINT` unset); tracing degrades to no-op if the exporter is missing. |
+| `qdrant-client` / `psycopg[binary]` | Qdrant / pgvector vector-store backends | Only imported by the selected backend; SQLite/Chroma need nothing extra. |
 
 ## 7. Standard library doing the heavy lifting
 

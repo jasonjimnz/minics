@@ -32,7 +32,26 @@ per skill, see [Skill usage examples](skill-examples.md).
 
 ## The skillset
 
-One parent skill plus ten focused sub-skills:
+13 bundled skills: one parent skill plus twelve focused sub-skills.
+
+### Validation & format limits
+
+Every bundled skill is validated by the installer **before** and **after**
+copying into the target directory (`minics.skills_install.validate_skill`):
+
+- strict **YAML frontmatter** (`--- … ---`); an unquoted `: ` in a description
+  breaks parsing and silently drops the skill, so it is rejected;
+- `name` equals the skill directory, lowercase letters/digits with single
+  hyphens, **≤ 64 characters**;
+- `description` present with the trigger phrase **"Use when …"**, **≤ 1024
+  characters** (the Agent Skills specification limit enforced by Pi, OpenCode
+  and Codex — there is no 60-char limit);
+- non-empty body with an H1 heading.
+
+A malformed bundled skill aborts the install without writing anything; the
+installer is idempotent (existing skills are skipped unless `--force`).
+`tests/test_skills_audit.py` runs the same validation plus checks that every
+documented CLI flag and Python API call exists.
 
 ### `minics` — the parent skill
 
@@ -66,16 +85,20 @@ real-time ChatML validation, and the recommended order: import knowledge
 
 ### `minics-authoring` — LLM-assisted authoring
 
-The four structured-output helpers: **enhance assistant**, **suggest tags**,
-**evaluate** (six quality dimensions) and **generate grounded** (draft whole
-entries from topics, citing indexed chunks) — with the recommended
-evaluate-then-enhance loop.
+The four structured-output helpers: **enhance assistant**
+(`enhance_entry_fields`), **suggest tags** (`suggest_tags`), **evaluate**
+(`evaluate_entry` — six dimensions: clarity, correctness, completeness,
+instruction_following, format, safety) and **generate grounded**
+(`generate_entry`) — plus `clean_document` / `enrich_graph`, with the
+recommended evaluate-then-enhance loop.
 
 ### `minics-retrieval` — hybrid search
 
-ChromaDB vectors + Ladybug graph topology fused with Reciprocal Rank Fusion:
-`minics search` usage, how the fusion pipeline works, the tuning knobs
-(`top_k`, `rrf_k`, graph hops) and the graceful-degradation guarantees.
+Vector search (ChromaDB/SQLite/Qdrant/pgvector) + Ladybug graph topology fused
+with Reciprocal Rank Fusion: `minics search`, hierarchical precept units with
+small-to-big parent retrieval, contextual/incremental indexing, tuning knobs
+(`top_k`, `rrf_k`, weights, `parent_retrieval`, graph hops), graceful
+degradation, `minics.eval` and OTel tracing.
 
 ### `minics-chat` — grounded chat
 
@@ -93,9 +116,10 @@ per-format guidance (multi-turn data, `--approved`, export versioning).
 ### `minics-python` — library usage
 
 The `AppContext` service API for scripting and automation: `get_context()`,
-`ensure_ready()`, an end-to-end example (dataset → import → index → retrieve →
-export), the full service map and the local-first caveats (single SQLite
-writer, isolated homes via `MINICS_HOME`).
+`ensure_ready()`, an end-to-end example (dataset → import → incremental index
+→ retrieve → export), the full service map, `minics.eval`, `minics.cache`,
+`minics.otel`, `minics.proxy` snippets and the local-first caveats (single
+SQLite writer, isolated homes via `MINICS_HOME`).
 
 ### `minics-server` — headless serving
 
@@ -106,16 +130,29 @@ endpoints, and reverse-proxy notes (SSE buffering).
 ### `minics-skills` — the installer itself
 
 How to install/update the skillset: local vs global targets, `--interactive`,
-`--force`, `--dir`, the list of bundled skills and when to reinstall (after
-upgrading `minichat-studio`).
+`--force`, `--dir`, `--pi-trust`, the validation rules and format limits
+(name/directory ≤64, description ≤1024 with `"Use when …"`, strict YAML), the
+list of bundled skills and when to reinstall (after upgrading
+`minichat-studio`).
 
-### `minics-proxy` — the OpenAI-compatible RAG proxy
+### `minics-proxy` — the OpenAI-compatible grounding proxy
 
-`minics proxy` (FastAPI): launches a second server exposing
-`/v1/chat/completions` with retrieval grounding injected automatically, plus
-`/v1/models` and `/health`. Covers the `minics` response metadata block
-(version, model, documents used, citations), per-request grounding options and
-client examples for the OpenAI SDK.
+`minics proxy` (FastAPI): the `rag` grounding contract (strict/hybrid,
+numbered full-text context, parsed `grounding.sources`, honesty), cloud LLM via
+env (`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL` + extra headers), optional
+`PROXY_API_KEY` Bearer auth, SSE streaming with grounding in the first chunk,
+semantic cache (`MINICS_CACHE_*`, `cached: true`), `minics.trace_id`, `/health`
+and the legacy `minics` options block — with OpenAI SDK examples.
+
+### `minics-mcp` — MCP server & agent autoconfiguration
+
+`minics mcp` exposes `retrieve`, `documents_import`, `documents_list`,
+`documents_index`, `datasets_list`, `datasets_create`, `entries_list`,
+`proxy_chat_completions`, `eval_run` and `skills_list` over stdio (default),
+streamable HTTP (`/mcp`) and SSE (`/sse`). `minics mcp --autoconfig` detects
+Hermes, Codex, Claude, OpenCode, OpenClaw, `.agents` and project `.mcp.json`
+configs and adds/updates only the `minics` entry (dry-run by default,
+`--apply`, idempotent). See [mcp.md](mcp.md).
 
 ## Agent compatibility
 

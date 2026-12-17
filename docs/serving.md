@@ -226,7 +226,7 @@ traceable citations and retrieval diagnostics:
 ```json
 {
   "minics": {
-    "version": "0.5.0",
+    "version": "0.9.0",
     "model": "llm-base",
     "grounded": true,
     "latency_ms": 7354,

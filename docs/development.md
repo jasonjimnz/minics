@@ -34,14 +34,25 @@ marked complete.
 ## 2. Running the tests
 
 ```bash
-pytest -q                         # the whole suite, no network required
+pip install -e ".[dev,mcp]"       # editable + dev tools + optional mcp SDK for the MCP gate
+env -u PYTHONPATH pytest -q       # the whole suite, no network required
 pytest tests/test_llm.py -q       # one module
 pytest --cov=minics --cov-report=term-missing
 ruff check src tests              # lint (must pass before commit)
+python tools/check_compat.py      # public surface vs the previous minor (v0.7.0 tag + frozen snapshot)
+python tools/build_docs.py --out site   # docs site build (needs markdown + pygments, in dev extra)
 ```
 
 The suite needs **no model server**: `tests/conftest.py` fakes embeddings and
-isolates the home directory.
+isolates the home directory. Tests that need optional extras (`mcp` SDK, OTel
+SDK/exporter, Qdrant/pgvector services, Phoenix) skip with an explicit reason
+when the dependency/service is absent.
+
+CI (`.github/workflows/tests.yml`, every push/PR): Python 3.12, `pip install -e
+".[dev,mcp]"`, `pytest -q`, `python tools/check_compat.py` (`fetch-depth: 0` so
+the `v0.7.0` tag is available). `.github/workflows/docs.yml` builds and deploys
+the docs site. Releases: version bump + `CHANGELOG.md` + `python -m build` +
+`twine upload dist/*`, push `main` + tag to Gitea and GitHub.
 
 ### Fixtures (`tests/conftest.py`)
 
@@ -63,6 +74,18 @@ isolates the home directory.
 | `test_llm.py` | Model discovery/splitting, structured-output truncation handling, markdown-cleanup retry. |
 | `test_api.py` | HTTP endpoints through the Flask test client. |
 | `test_cli.py` | CLI commands. |
+| `test_eval.py` | `minics.eval`: golden spans, metrics, JSON report, baseline snapshot (delta=0), regression gate. |
+| `test_hierarchical.py` | Hierarchical chunking + parent retrieval + precept-level Recall@5 gate (flat vs hierarchical). |
+| `test_contextual.py` | Contextual chunking (`contextualize_units`, batched/incremental re-embedding, env LLM client) + top-20 failure gate. |
+| `test_incremental.py` | Incremental indexing (1K-doc parity with batch, delta cost). |
+| `test_stores.py` | Multi-store parity (SQLite/Chroma/Qdrant/pgvector, property tests, adapter helpers). |
+| `test_observability.py` | OTel spans (in-memory exporter), off-by-default/no-import guarantee, Phoenix gate (optional). |
+| `test_public_api.py`, `test_compat_0_7_0.py` | Declared public API, deprecation window ≥2 minors, compatibility vs 0.7.0 surface + behaviour contracts. |
+| `test_cache.py` | `SemanticCache` keys/TTL/LRU/index-version invalidation + proxy cache hits/streaming/freshness. |
+| `test_skills_audit.py`, `test_skills_install.py` | Bundled skill validation (frontmatter/limits), CLI flags + Python API in skills, installer validation/idempotency, Pi trust. |
+| `test_mcp_server.py` | MCP optional-dependency guard + real stdio/HTTP/SSE handshakes and tool calls. |
+| `test_autoconfig.py` | MCP autoconfig in an isolated sandbox (dry-run/apply/idempotent/update/skip). |
+| `test_docs_coverage.py` | Docs navigation, CLI-vs-docs, capability matrix, skills catalogue and docs site build. |
 
 ### Writing tests
 

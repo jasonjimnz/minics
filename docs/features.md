@@ -24,10 +24,11 @@ Internals: [backend.md](backend.md) (entities, repository, services).
 | --- | --- |
 | Import formats | **PDF, DOCX, TXT, Markdown, LaTeX**. |
 | Conversion | Every file becomes cleaned markdown; the LLM can optionally repair bad conversions. |
-| Heading-aware chunking | Chunks respect document structure, so retrieved pieces stay coherent. |
-| Vector index | ChromaDB with your configured embedding model; dimension detected and enforced. |
-| Knowledge graph | Entities and relations extracted into an embedded LadybugDB graph. |
-| Reindexing | One command rebuilds vectors + graph for the whole library. |
+| Hierarchical chunking | Document → section → precept/chunk; legal precepts (`Artículo 68`, `§ 3`) are first-class units with exact offsets; small-to-big parent retrieval with the section route. |
+| Contextual chunking | Optional identity phrase per unit (`Ley 58/2003 — Título II — art. 68`) before embedding, batched and incremental into the same collection. |
+| Vector index | Pluggable vector store: ChromaDB (default), SQLite, Qdrant or pgvector — same corpus, same top-k, dimension detected and enforced (`vector_store.backend`). |
+| Knowledge graph | Entities and relations extracted into an embedded LadybugDB graph (offline/statistical; optional LLM enrichment). |
+| Incremental indexing | Content-hash sync: only new/changed units are re-embedded; vectors identical to a full rebuild at O(delta) cost (`minics reindex --incremental`). |
 
 Internals: [rag.md](rag.md).
 
@@ -38,8 +39,9 @@ Internals: [rag.md](rag.md).
 | Vector search | Semantic similarity over document chunks. |
 | Graph search | Topology-aware results from the entity graph. |
 | RRF fusion | Reciprocal Rank Fusion merges both ranked lists. |
-| Reranking (optional) | A Cohere-compatible cross-encoder (`/rerank`) re-scores the fused pool — off by default, enabled per config or `minics setup --rerank-model`. |
-| Graceful degradation | If the graph is unavailable, retrieval degrades to vectors-only (and vice versa) — nothing crashes. Reranker failures fall back to the fused order. |
+| Reranking (optional) | A Cohere-compatible cross-encoder (`/rerank`) re-scores the fused pool — off by default, enabled per config or `minics setup --rerank-model`; per-query `rerank` override. |
+| Graceful degradation | If the graph is unavailable, retrieval degrades to vectors-only (and vice versa) — nothing crashes. Reranker failures fall back to the fused order and report `diagnostics.rerank_reason`. |
+| Diagnostics | Ranked per-channel id lists (`diagnostics.channels`), hit counts, rerank applied/reason — the eval harness and the OTel spans read the same numbers. |
 | Terminal search | `minics search "query" --top-k 5` for quick checks. |
 
 ## 4. LLM authoring toolbox
@@ -114,6 +116,51 @@ and [docker.md](docker.md).
   pure CSS-variable swaps with dark form controls and themed scrollbars.
 - Hash routing, SSE consumption, markdown rendering and an interactive graph
   canvas, all module-based — details in [frontend.md](frontend.md).
+
+## 12. Evaluation harness (`minics.eval`)
+
+Golden queries with evidence spans (unit + document, unit id or character
+offsets) measure **span Recall@k / Precision@k**, **valid citation rate**,
+**honesty** on out-of-corpus questions, TTFB/total latency and context tokens.
+Reports serialise to deterministic JSON, `snapshot_baseline(runs=2)` checks
+delta = 0 and `check_regression` gates against a saved baseline. Details:
+[eval.md](eval.md).
+
+## 13. Observability (OTel, off by default)
+
+Opt-in OpenTelemetry tracing maps the existing retrieval diagnostics into a
+span hierarchy — `minics.retrieval.retrieve` → `channel.vector` /
+`channel.graph` → `fusion` → `rerank`, plus proxy `retrieval` and `generation`
+spans — and exports OTLP to Phoenix or any collector
+(`OTEL_EXPORTER_OTLP_ENDPOINT`). Without the env var no OTel package is
+imported and spans are no-ops. Details: [observability.md](observability.md).
+
+## 14. Semantic cache (`minics.cache`)
+
+Stdlib `SemanticCache` keyed by hash(query + collection + top_k + grounding +
+**index version**), with configurable TTL and LRU bound; any index mutation
+invalidates old entries. In the proxy a hit returns the original grounding
+marked `cached: true` and streaming replays the grounding in the first chunk.
+Details: [cache.md](cache.md).
+
+## 15. Grounding gateway (`minics.proxy` `rag` contract)
+
+`POST /v1/chat/completions` accepts an optional `rag` block
+(`collection`, `top_k`, `rerank`, `max_context`, `grounding: "strict"|"hybrid"`):
+numbered full-text context blocks go to the cloud LLM (env-configured), the
+answer's `[n]` citations are parsed into `grounding.sources[]`, out-of-corpus
+questions are answered honestly, streaming carries `grounding` in the first
+chunk, and Bearer auth (`PROXY_API_KEY`) protects the proxy. The legacy
+`minics` options block is preserved. Details: [proxy.md](proxy.md) §8–§9.
+
+## 16. MCP server & agent autoconfiguration
+
+`minics mcp` exposes retrieval, document import/list/index, datasets, grounded
+proxy completions, eval and skills as MCP tools over stdio (default),
+streamable HTTP and SSE. `minics mcp --autoconfig` detects Hermes, Codex,
+Claude, OpenCode, OpenClaw, `.agents` and project `.mcp.json` configs and
+adds/updates only the `minics` entry (dry-run by default, idempotent, round-trip
+validated). Details: [mcp.md](mcp.md).
 
 ## 11. Local-first by design
 

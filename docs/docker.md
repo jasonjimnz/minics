@@ -1,8 +1,11 @@
 # Running MiniCS Lite in Docker
 
 MiniCS Lite ships as a **server container**: the same Flask app the desktop
-shell wraps, served on HTTP with the entire store (config, SQLite, Chroma,
-graph, documents) kept in a single mounted volume. Use it to run the studio on
+shell wraps, served on HTTP with the entire store (config, SQLite, vector
+store — Chroma default / SQLite / Qdrant / pgvector —, graph, documents) kept
+in a single mounted volume. The same image runs the OpenAI-compatible proxy
+(`minics proxy --host 0.0.0.0`) and the MCP server over streamable HTTP
+(`minics mcp --transport http --host 0.0.0.0 --port 8767`). Use it to run the studio on
 a home server, a VPS, or alongside your model servers.
 
 ---
@@ -74,6 +77,27 @@ volumes:
 docker compose up -d --build
 docker compose logs -f          # follow startup / job activity
 docker compose down             # stops; the minics-data volume persists
+```
+
+## 3b. Prebuilt GHCR image (no clone needed)
+
+Every release publishes the server image to the GitHub Container Registry:
+
+```bash
+docker pull ghcr.io/jasonjimnz/minics:latest      # or a version tag, e.g. :0.9.0
+docker run -d --name minics -p 8765:8765 -v minics-data:/data ghcr.io/jasonjimnz/minics:latest
+
+# or with the shipped compose file (no repo clone needed beyond that file)
+docker compose -f docker-compose.ghcr.yml up -d
+```
+
+The same image also runs the proxy and the MCP server over streamable HTTP:
+
+```bash
+docker run -d -p 8766:8766 -v minics-data:/data ghcr.io/jasonjimnz/minics:latest \
+  minics proxy --host 0.0.0.0 --port 8766
+docker run -d -p 8767:8767 -v minics-data:/data ghcr.io/jasonjimnz/minics:latest \
+  minics mcp --transport http --host 0.0.0.0 --port 8767
 ```
 
 ## 4. Configuration inside the container

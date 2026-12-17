@@ -70,7 +70,7 @@ The Docker image runs the studio server; for a proxy container use
 {
   "status": "ok",
   "service": "minics-proxy",
-  "version": "0.5.1",
+  "version": "0.9.0",
   "model": "llm-base",
   "ready": true,
   "rerank": true
@@ -182,7 +182,7 @@ The upstream OpenAI response, enriched with the `minics` metadata block:
   ],
   "usage": {"prompt_tokens": 412, "completion_tokens": 23, "total_tokens": 435},
   "minics": {
-    "version": "0.5.1",
+    "version": "0.9.0",
     "model": "llm-base",
     "grounded": true,
     "latency_ms": 7354,
@@ -481,7 +481,7 @@ OpenAI object + `grounding` extension (+ the historical `minics` block):
                  "channels": ["vector", "graph"], "grounded": true}],
     "context_tokens": 412
   },
-  "minics": {"version": "0.7.0", "model": "cloud-model", "grounded": true,
+  "minics": {"version": "0.9.0", "model": "cloud-model", "grounded": true,
              "latency_ms": 812, "retrieval": { … }}
 }
 ```

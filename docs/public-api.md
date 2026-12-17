@@ -14,6 +14,8 @@ The declared public API is the content of ``__all__`` in these packages:
 | ``minics.proxy`` | ``create_proxy_app``, ``run_proxy``, ``ChatCompletionRequest``, ``ChatMessage``, ``MinicsOptions``, ``RagOptions``, ``ModelObject``, ``ModelListResponse`` |
 | ``minics.otel`` *(0.8.0)* | ``attach_tracing``, ``detach_tracing``, ``tracing_enabled``, ``is_active``, ``force_flush``, ``span``, ``set_attributes``, ``current_span``, ``current_trace_id``, ``mark_error``, ``otel_endpoint``, ``otel_service_name``, ``otel_headers``, ``otel_protocol``, ``otel_project_name`` |
 | ``minics.cache`` *(0.8.0)* | ``SemanticCache``, ``normalize_query`` |
+| ``minics.mcp_server`` *(0.9.0)* | ``MCP_TOOL_NAMES``, ``McpUnavailableError``, ``import_server_class``, ``build_mcp_server``, ``serve`` and the ``tool_*`` functions (``tool_retrieve``, ``tool_documents_import``, ``tool_documents_list``, ``tool_documents_index``, ``tool_datasets_list``, ``tool_datasets_create``, ``tool_entries_list``, ``tool_proxy_chat_completions``, ``tool_eval_run``, ``tool_skills_list``) |
+| ``minics.autoconfig`` *(0.9.0)* | ``AutoconfigChange``, ``ENTRY_NAME``, ``autoconfig``, ``build_mcp_entry``, ``resolve_minics_command`` |
 | ``minics.deprecation`` *(0.8.0)* | ``deprecated``, ``warn_deprecated``, ``deprecation_message``, ``validate_deprecation_window`` |
 
 Submodules under ``minics.rag.*``, ``minics.eval.*`` and ``minics.proxy.*`` are
@@ -45,6 +47,18 @@ The 0.8.0 cycle added, without changing anything that existed in 0.7.0:
   default; enabled by config/env), response/streaming fields `cached`;
 - optional `HybridRetriever.retrieve(..., use_rerank=…, collection=…)` keyword
   arguments with defaults, `VectorStore.all_ids()/embeddings()`, etc.
+
+### 0.8.0 → 0.9.0 (additive)
+
+The 0.9.0 cycle adds, without changing anything from 0.8.0:
+
+- `minics.mcp_server` (optional `mcp` extra — importing it never imports `mcp`)
+  and `minics.autoconfig` (agent MCP config detection/editing);
+- the `minics mcp` CLI subcommand and the 13th bundled skill (`minics-mcp`);
+- documentation pages (`docs/eval.md`, `docs/cache.md`, `docs/mcp.md`,
+  `docs/observability.md`, `docs/public-api.md`, `docs/migration-stores.md`)
+  and a docs-coverage test suite;
+- the optional extras `mcp` (`mcp>=1.0`) and docs/test deps in `dev`.
 
 Backward-compatibility with **0.6.0** is preserved as well (lt-app pins v0.6.0):
 the 0.7.0/0.8.0 additions never altered existing signatures or defaults;

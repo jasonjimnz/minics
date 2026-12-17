@@ -767,3 +767,115 @@ mensaje en stderr. CI (`tests.yml`) instala `.[dev,mcp]` para correr el gate.
 - Suite completa: **163 passed, 2 skipped** en 46.69 s; `tools/check_compat.py`
   OK (16 módulos, 0 breaking, 8 adiciones — M2 solo añade módulos y
   subcomando).
+
+---
+
+## M3 — Documentación completa (todo lo que se puede hacer)
+
+**Gate:** matriz completa en JOURNAL (feature → doc → estado); build de docs
+verde; `pip install` desde PyPI documentado y probado (la prueba real de
+instalación desde PyPI se ejecuta en el gate de M4 tras la subida).
+
+**Tests rojos primero:** `tests/test_docs_coverage.py` (6 tests) → rojo
+(5 fallos: `docs/eval.md`/`docs/cache.md` inexistentes, `migration-stores`
+fuera de la navegación, `minics mcp` sin documentar en `docs/cli.md`,
+`docs/skills.md` sin `minics-mcp` ni límites de formato, matriz de
+capacidades incompleta).
+
+**Correcciones y páginas nuevas:**
+- **Nuevas páginas**: `docs/eval.md` (`minics.eval`: spans dorados en sus 3
+  formas, `EvalSuite`, métricas, `EvalReport` JSON, `snapshot_baseline`
+  delta=0, `check_regression`, medición en práctica, API pública) y
+  `docs/cache.md` (`minics.cache`: clave SHA-256, `index_version` e
+  invalidación, TTL/LRU, integración proxy con `cached`/streaming/frescura,
+  latencias medidas, API pública).
+- **`docs/cli.md` reescrito**: los 18 subcomandos (`app`, `config`, `datasets`,
+  `documents`, `entries`, `export`, `info`, `init`, `mcp`, `models`, `proxy`,
+  `reindex`, `scan`, `search`, `serve`, `setup`, `skills`, `version`) con flags
+  reales; corregido `minics documents --import … --index` (flag inexistente →
+  import indexa por defecto, `--no-index`, `--index-ref`); añadidos
+  `reindex --incremental`, `minics mcp` (transports + autoconfig) y nota de
+  validación de skills.
+- **`docs/index.md`**: instalación PyPI (`pip install minichat-studio`,
+  `[mcp]`) en portada, tabla de lectura ampliada (eval, cache, observabilidad,
+  MCP+autoconfig, API pública+semver, migración de stores), cheat sheet con
+  proxy/MCP/fencing/tracing y layout de código actualizado
+  (`eval/`, `proxy/`, `otel/`, `cache.py`, `mcp_server.py`, `autoconfig.py`,
+  `deprecation.py`, `skills/`), glosario (unidad jerárquica, index version).
+- **`docs/getting-started.md`**: sección 0 «Install» (PyPI + `[mcp]`), fix
+  `ctx.entries.add` → `ctx.entries.create`, `minics documents --import paper.pdf`
+  (sin `--index`), chunking jerárquico + `--incremental`, y sección «Next
+  steps — el resto del framework» enlazando proxy/eval/cache/OTel/MCP/stores/
+  API pública.
+- **`docs/installation.md`**: Python **3.12+** (decía 3.10), tabla de extras
+  (`mcp`, `dev`), exporters OTel opcionales, verificación con `minics skills
+  install`/`minics mcp --autoconfig`, y upgrade con `skills install --force`.
+- **`docs/features.md`**: tablas de grounding/retrieval actualizadas
+  (jerárquico + parent, contextual, multi-store, incremental, diagnostics) y
+  secciones nuevas 12–16: eval harness, observabilidad OTel, cache semántica,
+  grounding gateway (`rag`), MCP server + autoconfig.
+- **`docs/skills.md`**: 13 skills (padre + 12 sub-skills), sección
+  «Validation & format limits» (`name` ≤64, `description` ≤1024 con
+  `"Use when …"`, YAML estricto con `: `, H1; límites reales de Pi/OpenCode/
+  Codex), descripciones actualizadas (authoring con métodos y 6 dimensiones
+  reales, retrieval, python, proxy 0.9, instalador) y sección `minics-mcp`.
+- **`docs/public-api.md`**: filas `minics.mcp_server` y `minics.autoconfig`
+  (0.9.0) y apartado «0.8.0 → 0.9.0 (additive)».
+- **`docs/libraries.md`**: backends de vector store (Chroma default, SQLite
+  stdlib, Qdrant/pgvector opcionales) y sección «Optional runtime extras»
+  (`[mcp]`, exporters OTel, `qdrant-client`/`psycopg`), dev deps
+  `markdown`/`pygments`.
+- **`docs/development.md`**: `pip install -e ".[dev,mcp]"`, `check_compat.py`,
+  build de docs, CI (`tests.yml` pytest+compat con `fetch-depth: 0`, `docs.yml`,
+  flujo de release con `build`+`twine`), y tabla de módulos de test completa
+  (añadidos eval, hierarchical, contextual, incremental, stores, observability,
+  public_api, compat, cache, skills audit, mcp, autoconfig, docs coverage).
+- **`docs/docker.md`**: nueva sección «Prebuilt GHCR image» (`docker pull
+  ghcr.io/jasonjimnz/minics:latest` / `:0.9.0`, `docker run`,
+  `docker-compose.ghcr.yml`) y proxy/MCP HTTP en la misma imagen;
+  `docker-compose.ghcr.yml` ejemplo de tag `0.9.0`; vector store multi-backend.
+- **Versiones obsoletas corregidas** en ejemplos de `docs/proxy.md`
+  (`0.5.1`/`0.7.0` → `0.9.0`, «ChromaDB vectors» → vector store) y
+  `docs/serving.md` (`0.5.0` → `0.9.0`).
+- **`tools/build_docs.py`**: PAGES ahora incluye `eval`, `cache`,
+  `migration-stores` (todas las páginas de `docs/*.md` están en la navegación).
+- **`pyproject.toml`**: `dev` extra añade `markdown>=3.5` y `pygments>=2.17`
+  para que el build de docs también se pruebe en la suite/CI de tests.
+
+**Matriz de cobertura (feature → doc → estado):**
+
+| Capacidad / subcomando | Página(s) | Estado |
+| --- | --- | --- |
+| RAG híbrido + fusión RRF (`fuse_hit_lists`, `HybridRetriever`, `minics search`) | `docs/rag.md`, `docs/cli.md` | ✅ |
+| Chunking jerárquico + parent retrieval (`split_hierarchical`, `parent_retrieval`) | `docs/rag.md` | ✅ |
+| Contextual chunking (`contextualize_units`, `contextualize_document`) | `docs/rag.md`, `docs/cli.md` | ✅ |
+| Indexación incremental (`incremental_index`, `reindex --incremental`) | `docs/rag.md`, `docs/cli.md` | ✅ |
+| Multi-store (`chroma`/`sqlite`/`qdrant`/`pgvector`) + migración | `docs/rag.md`, `docs/migration-stores.md`, `docs/configuration.md` | ✅ |
+| `minics.eval` (spans dorados, métricas, baseline, gate) | `docs/eval.md` | ✅ |
+| `minics.cache` + cache del proxy (`MINICS_CACHE_TTL`, `cached`) | `docs/cache.md`, `docs/proxy.md` §9, `docs/configuration.md` | ✅ |
+| OTel embebido (`attach_tracing`, Phoenix/OTLP, off por defecto) | `docs/observability.md` | ✅ |
+| Proxy grounding (`rag` strict/hybrid, `grounding.sources`, auth, env, SSE) | `docs/proxy.md` §8, `docs/cli.md` | ✅ |
+| Proxy legacy (`minics` block) | `docs/proxy.md` §2–§3 | ✅ |
+| Datasets + entries (ChatML, ciclo de vida, versiones) | `docs/features.md`, `docs/api.md`, `docs/cli.md` | ✅ |
+| Documents + ingest (`scan`, `documents`, `reindex`, formatos) | `docs/features.md`, `docs/rag.md`, `docs/cli.md` | ✅ |
+| Export (ChatML/JSONL/Alpaca/ShareGPT/Markdown) | `docs/features.md`, `docs/cli.md` | ✅ |
+| Skills (13, validación, límites de formato, Pi trust) | `docs/skills.md`, `docs/skill-examples.md`, `docs/cli.md` | ✅ |
+| MCP server (10 tools; stdio/http/sse) + autoconfig | `docs/mcp.md`, `docs/cli.md` | ✅ |
+| Docker / GHCR (build, compose, imagen publicada, proxy/MCP en imagen) | `docs/docker.md` | ✅ |
+| Colab + vLLM | `docs/colab-example.md` | ✅ |
+| Instalación PyPI (+ extras `[mcp]`, OTel opcional) | `docs/installation.md`, `docs/getting-started.md`, `docs/index.md` | ✅ |
+| API pública + semver + deprecaciones + compat 0.7.0 | `docs/public-api.md` | ✅ |
+| Configuración (`vector_store`, `cache`, env vars) | `docs/configuration.md` | ✅ |
+| CLI: 18/18 subcomandos (`app`, `config`, `datasets`, `documents`, `entries`, `export`, `info`, `init`, `mcp`, `models`, `proxy`, `reindex`, `scan`, `search`, `serve`, `setup`, `skills`, `version`) | `docs/cli.md` | ✅ |
+| Desarrollo/tests/CI/release | `docs/development.md` | ✅ |
+
+**Evidencia medida:**
+- `tests/test_docs_coverage.py` (6 tests): todas las páginas `docs/*.md` en la
+  navegación y viceversa; 18/18 subcomandos en `docs/cli.md`; ≥30 invocaciones
+  `minics …` de `cli/getting-started/index/mcp` parseadas contra argparse sin
+  flags/subcomandos inexistentes; matriz de 22 capacidades con marcadores por
+  página; `docs/skills.md` lista las 13 skills bundled + límites (`1024`, `64`,
+  frontmatter); build real del sitio con `tools/build_docs.py --out` →
+  **27 páginas** generadas, nav con MCP/Eval/Cache/Observability/Public API.
+- Suite completa: **169 passed, 2 skipped** en 48.44 s; `ruff check` limpio;
+  `tools/check_compat.py` OK (0 breaking).

@@ -310,3 +310,16 @@ consulta simple (medido).
   pudo ejecutar (sin `LLM_BASE_URL`/`LLM_API_KEY` en el entorno); verificado el
   camino completo con upstream OpenAI-compatible local y documentado el curl de
   verificación. Latencias del gate (4) medidas contra ese upstream local.
+
+### 2026-12-17 — Post-ciclo 0.7.0: fix proxy model alias + gate F5(1) verificado contra LLM cloud real
+
+- **Bug (hallado al verificar el gate F5(1) contra NAN)**: `_rag_client` priorizaba
+  `request.model` (alias del cliente, p. ej. `"minics"`) sobre el modelo cloud
+  configurado → upstream recibía el alias y NAN devolvía 403 "no access to the
+  requested model". Fix: el modelo cloud configurado (env `LLM_MODEL` o
+  `config.llm.model`) siempre gana; el alias solo es último recurso. Test de
+  regresión: `test_client_model_alias_never_reaches_upstream`.
+- **Gate F5(1) CERRADO contra cloud real** (NAN `deepseek-v4-flash`, embeddings
+  bge-m3 reales :7002, corpus 2 docs, modo strict): `grounding.applied=true`,
+  3 fuentes (LGT art. 26), respuesta citando [1][2][3] solo con el contexto,
+  total 2.9 s. Suite: 108 passed, 2 skipped.

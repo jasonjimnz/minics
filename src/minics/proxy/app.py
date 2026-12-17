@@ -259,14 +259,18 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
         return block
 
     def _rag_client(request: ChatCompletionRequest) -> tuple[Any, str]:
-        """Cloud LLM client (env-configured when present) + model name."""
+        """Cloud LLM client (env-configured when present) + model name.
+
+        The configured cloud model always wins: the request's ``model`` is a
+        client-facing alias (e.g. ``"minics"``) and must never leak upstream.
+        """
         env_settings = env_llm_settings()
         if env_settings.configured:
             client = build_env_llm_client()
-            model = env_settings.model or request.model or ctx.config.llm.model or "minics"
+            model = env_settings.model or ctx.config.llm.model or request.model or "minics"
             return client, model
         client = build_openai_client(ctx.config)
-        model = request.model or ctx.config.llm.model or "minics"
+        model = ctx.config.llm.model or request.model or "minics"
         return client, model
 
     def _rag_retrieve(

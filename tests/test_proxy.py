@@ -171,3 +171,14 @@ def test_request_schema_tolerates_openai_extras():
     )
     assert request.messages[0].content == "hi"
     assert request.minics is None
+
+
+def test_client_model_alias_never_reaches_upstream(proxy):
+    """The configured cloud model wins; the request ``model`` is a client alias."""
+    client, captured = proxy
+    response = client.post(
+        "/v1/chat/completions",
+        json={"model": "minics", "messages": [{"role": "user", "content": "hola"}]},
+    )
+    assert response.status_code == 200
+    assert captured[0]["model"] == "fake"  # configured llm model, not the alias

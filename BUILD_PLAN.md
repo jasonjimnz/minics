@@ -1,71 +1,74 @@
-# BUILD_PLAN — Ciclo de mejoras MiniCS (base 0.6.0)
+# BUILD_PLAN — Ciclo MiniCS 0.8.0: observabilidad + semver público + cache
 
-Fases en el orden de `MEJORAS_MINICS.md §10`. Este ciclo cubre F0–F5
-(eval, multi-store, jerárquico, contextual, incremental, proxy grounding).
-Observabilidad, semver público y cache semántica van al ciclo siguiente.
-Reglas y entorno: `DESIGN.md`. Cada fase: tests rojos → implementación → gate
-→ suite verde → commit → JOURNAL.md.
+Base: release 0.7.0 (F0-F5 del ciclo anterior: eval, multi-store, jerárquico,
+contextual, incremental, proxy grounding — 107 tests; gate cloud verificado
+contra NAN). Plan de referencia: `MEJORAS_MINICS.md` §7/§8/§9 (NO se edita
+salvo añadir la sección de evidencia al final al cierre). Reglas y entorno:
+`DESIGN.md` (sección "Ciclo siguiente: 0.8.0").
 
-## F0 — `minics.eval` (MEJORAS §1)
-- Nuevo módulo `src/minics/eval/`: `EvalSuite(golden, retriever).run() -> EvalReport`.
-- Spans dorados (id de unidad + offsets o `doc_id+unit`); métricas: span
-  Recall@k / Precision@k, % citas válidas, honesty (preguntas fuera de corpus),
-  latencia (TTFB/total), tokens de contexto. EvalReport serializable a JSON.
-- Snapshot de baseline (2 runs, delta=0) + gate de regresión vs baseline guardado.
-- **Gate:** suite corre contra stores fake de los tests propios; métricas
-  reproducibles (2 runs delta=0). El harness de TynessLegal NO se toca en este
-  repo — solo se deja el módulo listo para que lo consuma.
+Reglas duras:
+- **Solo adiciones**: `minics.rag`, `minics.eval`, `minics.proxy` (y todo lo
+  público de 0.7.0) siguen funcionando idénticos — lt-app pinnea v0.6.0 y debe
+  seguir siendo compatible. Semver: 0.7.0 → **0.8.0** (minor, aditivo).
+- Core sin dependencias de terceros obligatorias nuevas: OTel es opcional
+  (import guardado; off por defecto); cache con stdlib.
+- Tests: `env -u PYTHONPATH .venv/bin/python -m pytest -q` verde en cada cierre.
+- Commits pequeños por fase a Gitea `jason/minics` (main); push a GitHub
+  `jasonjimnz/minics` SOLO al cierre (F3) + tag. JOURNAL.md con evidencias
+  medidas.
 
-## F1 — Multi-store unificado (MEJORAS §5)
-- `VectorStore` con backends: ChromaDB / Qdrant / pgvector (+ SQLite para tests).
-- Property tests: mismo corpus ⇒ mismo top-k en los 3 backends disponibles en
-  el entorno de test (Qdrant/pgvector solo si hay servicio; si no, se simula
-  con fakes y el property test se parametriza con skip explícito + motivo).
-- **Gate:** property tests verdes; docs de migración local→prod (`docs/`).
+## F0 — Observabilidad embebida (MEJORAS §7)
+- Spans OTel sobre el pipeline: retrieval por canal, fusión, rerank (con motivo
+  de degradación si aplica) y generación (proxy); attributes: n_candidatos, k,
+  pesos por canal, latencias, motivo de degradación (los conteos ya existen en
+  diagnostics de 0.6.0/0.7.0 — mapear, no duplicar).
+- Export OTLP standard a Phoenix (lab, `:6006`) vía env
+  (`OTEL_EXPORTER_OTLP_ENDPOINT`/`OTEL_SERVICE_NAME`); **off por defecto** —
+  sin env, cero overhead medible y cero import de paquete OTel.
+- API: `minics.otel.attach_tracing()` o equivalente declarativo (decisiones de
+  diseño propias, documentadas en `docs/observability.md`).
+- **Gate:** una query completa (retrieval 2+ canales + fusión + rerank) muestra
+  la jerarquía completa de spans en Phoenix — verificar vía API de trazas de
+  Phoenix (`:6006`), no navegador: el trace tiene los spans padre-hijo con los
+  attributes requeridos. Test unitario con exporter in-mem (sin Phoenix).
+  Suite verde + commit.
 
-## F2 — Chunking jerárquico + parent retrieval (MEJORAS §2)
-- Estructura-aware (headings/sections): documento → sección → precepto/chunk.
-- Small-to-big: recuperar la unidad pequeña, devolver el padre con su ruta.
-- El precepto es unidad de primera clase (es el span dorado del eval).
-- **Gate:** eval — Recall@5 a nivel de precepto ≥ chunking plano +20 pts (medido
-  con F0 contra un mini-corpus de test con estructura de ley).
+## F1 — Semver público + deprecaciones (MEJORAS §8)
+- API pública declarada por módulo: `minics.rag`, `minics.eval`, `minics.proxy`
+  (exports en `__init__` documentados como públicos; el resto explícitamente
+  interno con aviso en el docstring).
+- Mecanismo de deprecación: `DeprecationWarning` con mensaje de migración y
+  versión de remoción (regla: aviso ≥2 minors antes de quitar nada).
+- `CHANGELOG.md` con guías de migración por minor (0.6.0→0.7.0 ya tiene
+  entrada; añadir patrón de sección reutilizable).
+- **Test de compatibilidad contra el minor anterior**: suite que fija la
+  superficie pública de 0.7.0 (imports, firmas, comportamiento de contrato —
+  p. ej. `fuse_hit_lists`, `EvalSuite`, `create_proxy_app`/run_proxy,
+  `contextualize_units`, VectorStore) y la verifica contra el código actual;
+  `tools/check_compat.py` que, si es posible, instala 0.7.0 en un venv
+  efímero y compara la superficie (si no es factible en el entorno, el test de
+  superficie cubre el gate y se documenta). Integrar en CI (workflow pytest —
+  el repo solo tiene CI de docs hoy).
+- **Gate:** suite de compatibilidad verde; docs de la API pública
+  (`docs/api.md` o equivalente) commit. Suite verde + commit.
 
-## F3 — Contextual chunking (MEJORAS §3)
-- `contextualize_units(doc, llm)`: anteponer frase de identidad por unidad.
-- LLM por env (OpenAI-compatible, como en el proxy); tests con LLM mock.
-- Re-embeddeado por lotes e incremental (misma colección, mismo
-  modelo/dimensión); nunca re-índex masivo en caliente.
-- **Gate:** eval — fallo top-20 (queries sin span dorado) mejorado vs F2
-  (meta −40% relativo; si no se alcanza, anotar la medida real en JOURNAL y
-  no inventar).
+## F2 — Cache semántica (MEJORAS §9)
+- `SemanticCache` en el proxy (y usable desde la librería): clave =
+  hash(query + collection + top_k + grounding + **versión del índice**); TTL
+  configurable (env/config); invalidación al cambiar el índice (subir la
+  versión de índice → claves viejas no sirven).
+- Integración: hit → respuesta cacheada con la metadata de grounding
+  original (marcar `cached: true` en el bloque `minics`/`grounding`);
+  streaming coherente (el chunk inicial cacheado lleva el grounding).
+- **Gate:** segunda query idéntica <50 ms (medido, no estimado); test de
+  frescura: índice con una unidad nueva → no se sirve el contexto del índice
+  anterior. Suite verde + commit.
 
-## F4 — Indexación incremental (MEJORAS §4)
-- Upsert/borrar por hash de contenido del documento; delta vs rebuild total;
-  re-embeddear solo lo cambiado (con F3, solo unidades contextualizadas nuevas).
-- **Gate:** índice incremental (subconjunto 1K docs de test) produce vectores
-  idénticos al batch (test); tiempo O(delta) medido en JOURNAL.
-
-## F5 — Proxy de grounding OpenAI-compatible (MEJORAS §6, fases G1–G4)
-- G1: contrato `POST /v1/chat/completions` con bloque `rag` + client cloud
-  OpenAI-compatible (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, cabeceras extra
-  configurables p. ej. `X-Account-Id`); retrieval con HybridRetriever sobre los
-  stores configurados; Bearer API key propia del proxy.
-- G2: grounding `strict` (default: responder solo con contexto; sin soporte →
-  "no hay información en el sistema" + candidatos) y `hybrid`; bloques de
-  contexto numerados con el texto íntegro de la unidad + metadatos; parseo de
-  citas → `grounding.sources[]` (sin citas → `applied: false`).
-- G3: streaming SSE — `grounding` viaja en el primer chunk; testearlo.
-- G4: tests (mock LLM + store de test), docs y ejemplos (curl + SDK OpenAI).
-- **Gates:** (1) respuesta con ≥1 fuente contra un LLM cloud configurado;
-  (2) pregunta fuera de corpus → honesty sin fuentes inventadas;
-  (3) cliente SDK OpenAI estándar funciona sin cambios de código;
-  (4) TTFB <2 s y total <20 s en consulta simple (medido en JOURNAL).
-
-## Cierre del ciclo
-- Suite completa verde (local + CI), CHANGELOG 0.7.0, JOURNAL.md completo.
-- Sección "Evidencia de implementación" añadida al final de
-  `MEJORAS_MINICS.md` (sin editar el plan). Commit final + push.
-- NO tocar: `dist/`, `build/`, `uv.lock` salvo que una fase lo exija (anotarlo).
-- NO lanzar servicios de lab ajenos; el gate (1) de F5 usa un LLM cloud
-  configurable — si no hay credenciales en el entorno, se documenta el curl de
-  verificación y se deja el test con el LLM mock, anotándolo en JOURNAL.
+## F3 — Release 0.8.0 + sync a GitHub
+- Versión 0.8.0 (`pyproject.toml`, `__init__.py`), `CHANGELOG.md` 0.8.0,
+  JOURNAL.md completo, sección "Evidencia de implementación (0.7.0 → 0.8.0)"
+  añadida al final de `MEJORAS_MINICS.md` (sin editar el plan).
+- Suite completa verde (local); CI (docs + pytest) verde tras el push.
+- Push a GitHub `jasonjimnz/minics` (main) + tag `v0.8.0` — HEAD local ==
+  GitHub. Informe final: gates por fase, métricas, compatibilidad 0.7.0
+  verificada.

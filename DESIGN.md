@@ -44,3 +44,17 @@ Suite verde en local + en CI; `MEJORAS_MINICS.md` marcado fase a fase con su
 gate y evidencia (se añade sección "Evidencia de implementación" al final del
 doc, sin tocar el plan original); CHANGELOG actualizado; JOURNAL.md con cada
 fase (gate, tests, métricas).
+
+## Ciclo siguiente: 0.8.0 — observabilidad, semver público, cache semántica
+Cerrado el ciclo 0.7.0 (F0-F5 + release), el siguiente cubre los puntos 7, 8 y
+9 de `MEJORAS_MINICS.md`: observabilidad OTel embebida (spans de
+retrieval/fusión/rerank/generación → OTLP, off por defecto, activable por env),
+semver público con API declarada (`minics.rag`, `minics.eval`, `minics.proxy`),
+deprecaciones ≥2 minors y test de compatibilidad contra el minor anterior, y
+cache semántica (clave query+collection+top_k+grounding+versión de índice,
+TTL configurable, invalidación por cambio de índice). Reglas: solo adiciones
+(backward-compat estricto — lt-app pinnea v0.6.0 y debe seguir funcionando),
+sin dependencias de terceros obligatorias nuevas para el core (OTel y la cache
+se degradan limpiamente si no están/están apagadas), suite pytest verde,
+commits pequeños por fase, JOURNAL con evidencias medidas, sync a GitHub al
+cierre. El detalle fase a fase está en `BUILD_PLAN.md` (ciclo 0.8.0).

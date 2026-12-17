@@ -564,3 +564,24 @@ embeddings BOW deterministas):**
 - Compat: cache deshabilitada por defecto → respuestas sin campo `cached`
   (forma 0.7.0 intacta); `tools/check_compat.py` OK (0 breaking, 8 adiciones).
 - Suite completa: **144 passed, 2 skipped** en 30.96 s.
+
+---
+
+## F3 — Release 0.8.0 + sync a GitHub
+
+- Versión **0.8.0** en `pyproject.toml` y `src/minics/__init__.py`; metadatos
+  editables del venv actualizados con `uv pip install -e . --no-deps --offline`
+  (`minics.__version__ == "0.8.0"`); **`uv.lock` no tocado**, `dist/`/`build/`
+  intactos.
+- `CHANGELOG.md`: entrada 0.8.0 (Added F0/F1/F2, Changed, Deprecated: ninguno,
+  Migration guide 0.7.0 → 0.8.0 sin cambios de código requeridos).
+- `JOURNAL.md`: secciones F0, F1, F2 y este cierre; `MEJORAS_MINICS.md`:
+  sección final «Evidencia de implementación (0.7.0 → 0.8.0)» (plan original
+  sin editar).
+- Suite local final: **144 passed, 2 skipped**; `tools/check_compat.py` OK
+  (16 módulos, 0 breaking, 8 adiciones, `frozen_surface_match=True`,
+  `frozen_matches_tag=True`); `ruff check` limpio en `src`, `tests`,
+  `tools/check_compat.py`, `tools/verify_otel_phoenix.py`.
+- Push a Gitea `origin main` (commits por fase) y a GitHub
+  `jasonjimnz/minics` (main + tag `v0.8.0`); workflows CI de GitHub
+  (`Tests & compatibility` y docs) verificados tras el push.

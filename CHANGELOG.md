@@ -22,6 +22,112 @@ Policy and tooling: see `docs/public-api.md` (declared public API, deprecation
 window ≥2 minors enforced by `minics.deprecation`, compatibility check
 `tools/check_compat.py` + `tests/test_compat_0_7_0.py` run in CI).
 
+## [0.8.0] — 2026-12-17
+
+Ciclo 0.8.0 (puntos 7, 8 y 9 de `MEJORAS_MINICS.md`): observabilidad OTel
+embebida, semver público + test de compatibilidad contra 0.7.0 y cache semántica.
+**Release aditiva**: nada de la API pública 0.7.0 (ni 0.6.0) cambia de firma ni
+de comportamiento por defecto.
+
+### Added — F0 observabilidad OTel embebida (§7)
+- Nuevo módulo público `minics.otel` (stdlib-only; **off por defecto**: sin
+  `OTEL_EXPORTER_OTLP_ENDPOINT` no se importa `opentelemetry` — 0 módulos OTel
+  en `sys.modules` — y `span()` es un no-op de ~0.5 µs/span):
+  - `attach_tracing()` / `detach_tracing()` / `tracing_enabled()` / `is_active()`
+    / `force_flush()` / `span()` / `set_attributes()` / `current_span()` /
+    `current_trace_id()` / `mark_error()`;
+  - env: `OTEL_EXPORTER_OTLP_ENDPOINT` (+ `_TRACES_`), `OTEL_SERVICE_NAME`,
+    `OTEL_EXPORTER_OTLP_PROTOCOL` (`grpc` default | `http/protobuf`),
+    `OTEL_EXPORTER_OTLP_HEADERS`, `PHOENIX_OTEL_AUTH` (fallback del header
+    `authorization`), `PHOENIX_PROJECT_NAME`/`PHOENIX_PROJECT` (atributo de
+    recurso `openinference.project.name` para enrutar proyectos en Phoenix),
+    `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_SDK_DISABLED`, `OTEL_TRACES_EXPORTER`;
+  - exporters opcionales (gRPC o HTTP) con `BatchSpanProcessor`; si falta el
+    paquete OTel, `attach_tracing()` avisa y devuelve `None`.
+- Spans mapeados de los diagnostics existentes (0.6.0/0.7.0, sin duplicar
+  contadores): `minics.retrieval.retrieve` → `minics.retrieval.channel.vector`,
+  `minics.retrieval.channel.graph` (n_candidates, limit, allowed_documents,
+  latency_ms, degraded, reason), `minics.retrieval.fusion` (channels, rrf_k,
+  weights.*, input.*, output_candidates, latency_ms) y
+  `minics.retrieval.rerank` (applied, reason de degradación, pool, top_k,
+  input/output candidates, latency_ms); root con k, candidates, rrf_k, pesos,
+  n_candidates por canal, n_fused, rerank applied/reason, latency_ms.
+- Proxy: `minics.proxy.chat_completion` → `minics.proxy.retrieval` (envuelve el
+  retrieval) + `minics.proxy.generation` (model, stream, status, error,
+  latency_ms; streaming con ttfb_ms/chunks y span padre explícito); `attach`
+  automático en `create_proxy_app()` cuando hay env; `minics.trace_id` añadido a
+  la metadata solo si tracing está activo; errores marcan el span como ERROR y
+  mantienen los 502/fallbacks existentes.
+- `tools/verify_otel_phoenix.py` (gate verificable por la API de trazas de
+  Phoenix `:6006`, `--json`) + test opcional en `tests/test_observability.py`
+  (skip explícito sin Phoenix/auth). Docs: `docs/observability.md`.
+
+### Added — F1 semver público + deprecaciones (§8)
+- API pública declarada en docstrings + `__all__` de `minics.rag`, `minics.eval`
+  y `minics.proxy`; `minics.proxy.__init__` re-exporta `create_proxy_app`,
+  `run_proxy`, `ChatCompletionRequest`, `ChatMessage`, `MinicsOptions`,
+  `RagOptions`, `ModelObject`, `ModelListResponse` (aditivo).
+- `minics.deprecation`: `deprecated()` (funciones y clases), `warn_deprecated()`,
+  `deprecation_message()`, `validate_deprecation_window()` — ventana mínima de
+  **2 minors** antes de quitar (`since=0.8.0` → `removed_in >= 0.10.0`,
+  `ValueError` si no), `DeprecationWarning` con alternativa y versión de
+  remoción.
+- Compatibilidad con el minor anterior: `tools/check_compat.py` (extrae `src/`
+  del tag `v0.7.0`, introspecciona 16 módulos y compara módulos/símbolos/firmas/
+  defaults/métodos/campos pydantic/constantes; `--write` congela,
+  `--json` evidencia, `--frozen-only` sin git), snapshot congelado
+  `tests/compat/surface_0_7_0.json`, y `tests/test_compat_0_7_0.py` (contratos de
+  comportamiento 0.7.0: `fuse_hit_lists`, chunking, `VectorStore`,
+  `HybridRetriever`, `contextualize_units`, `EvalSuite`, proxy legacy).
+- CI: `.github/workflows/tests.yml` (pytest + `tools/check_compat.py`, Python
+  3.12, `fetch-depth: 0`).
+- Docs: `docs/public-api.md`; patrón de secciones de migración en este CHANGELOG.
+
+### Added — F2 cache semántica (§9)
+- Nuevo módulo público `minics.cache`: `SemanticCache` (stdlib) — clave
+  SHA-256 de `(query normalizada, collection, top_k, grounding, index_version,
+  extra)`, TTL configurable, LRU (`max_entries`), validación de versión de
+  índice en cada `get`, `invalidate_version()`, `stats()`.
+- Versión de índice: `AppContext.index_version()` (persistida en
+  `app_state["index_version"]`) y `bump_index_version()`; se incrementa en cada
+  mutación del índice (index/remove/contextualize/incremental de documentos y
+  grafo, delete de documento).
+- Config `cache: {enabled=false, ttl_seconds=300, max_entries=256}` (off por
+  defecto; forma de respuesta 0.7.0 intacta sin cache). Env del proxy:
+  `MINICS_CACHE_ENABLED`, `MINICS_CACHE_TTL`, `MINICS_CACHE_MAX_ENTRIES`.
+- Proxy `rag`: hit → respuesta cacheada con metadata de grounding original +
+  `grounding.cached: true`, `minics.cached: true`, `minics.latency_ms` medido,
+  `minics.cache = {hit, key, ttl_remaining_seconds}`; streaming cacheado
+  reenvía el `grounding` en el primer chunk (`role: assistant`, delta vacío) y
+  el contenido en un chunk delta; miss de streaming guarda la entrada al
+  terminar; `/health` expone `cache`; spans con `cache.enabled`/`cache.hit`.
+- Docs: `docs/proxy.md` §9, `docs/configuration.md` (`cache`, `vector_store`,
+  variables de entorno).
+
+### Changed
+- Nada cambia en el comportamiento por defecto de 0.7.0: tracing off, cache off,
+  mismas firmas y defaults. Únicas diferencias observables al activar las
+  nuevas opciones: campos `minics.trace_id`, `grounding.cached` /
+  `minics.cached` / `minics.cache` y `cache` en `/health`.
+
+### Deprecated
+- Ninguno en 0.8.0 (se estrena el mecanismo; cualquier deprecación futura
+  avisará ≥2 minors antes de la retirada).
+
+### Migration guide (0.7.0 → 0.8.0)
+- **No se requiere ningún cambio de código**: todas las adiciones son
+  opcionales y las firmas/valores por defecto de 0.7.0 se mantienen
+  (`tools/check_compat.py`: 16 módulos comparados, 0 breaking; suite de
+  comportamiento 0.7.0 verde; compatibilidad 0.6.0 preservada).
+- Para activar tracing: exportar `OTEL_EXPORTER_OTLP_ENDPOINT` (y
+  `OTEL_SERVICE_NAME` / `PHOENIX_OTEL_AUTH` en el lab) y llamar
+  `minics.otel.attach_tracing()` (el proxy lo hace solo).
+- Para activar la cache: `cache.enabled=true` en config o
+  `MINICS_CACHE_ENABLED=1`; `MINICS_CACHE_TTL` / `MINICS_CACHE_MAX_ENTRIES`
+  ajustan TTL y tamaño.
+- Import recomendado del proxy: `from minics.proxy import create_proxy_app,
+  run_proxy` (los imports históricos `minics.proxy.app` siguen funcionando).
+
 ## [0.7.0] — 2026-12-17
 
 Ciclo de mejoras F0–F5: eval medido, stores intercambiables, chunking

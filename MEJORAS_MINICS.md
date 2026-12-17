@@ -172,3 +172,38 @@ rojos primero), suite completa verde tras cada fase.
   pendiente de credenciales en el entorno; el curl de verificación está en
   `docs/proxy.md` §8.8 y el camino HTTP/cliente/headers se ejercita con un
   upstream OpenAI-compatible local.
+
+---
+
+## Evidencia de implementación (0.7.0 → 0.8.0)
+
+Sección añadida al cerrar el ciclo 0.8.0; el plan original (arriba) no se ha
+editado. Detalle completo por fase (tests, métricas medidas) en `JOURNAL.md`.
+Ejecución en orden `BUILD_PLAN.md`: **F0 → F1 → F2 → F3**, TDD (tests rojos
+primero), suite completa verde tras cada fase, commits a Gitea por fase y push a
+GitHub + tag `v0.8.0` al cierre. Regla dura respetada: **solo adiciones**
+(backward-compat estricto con 0.7.0 y 0.6.0).
+
+| Fase | §MEJORAS | Gate | Evidencia medida | Estado |
+| --- | --- | --- | --- | --- |
+| F0 observabilidad OTel | §7 | Query completa (retrieval 2+ canales + fusión + rerank) con jerarquía completa de spans en Phoenix, verificada por su API de trazas (`:6006`); test unitario con exporter in-mem | 9 tests. Off por defecto: **0** módulos `opentelemetry*` importados por `minics`/`rag`/`eval`/`otel` y **0** añadidos por `minics.proxy.app`; `attach_tracing()` → `None`; overhead no-op **0.498 µs/span**. In-mem: jerarquía `retrieve`→`channel.vector`/`channel.graph`/`fusion`/`rerank` y proxy `chat_completion`→`retrieval`→`retrieve` + `generation` con attributes mapeados de `diagnostics` y motivos de degradación. **Gate Phoenix PASSED vía `/v1/projects/<p>/spans`**: 11 spans en una traza (`951760e6ac30f769a749ba1b1d56b35a`), `POST /v1/chat/completions`→`fastapi.endpoint`→`minics.proxy.chat_completion`→{`minics.proxy.retrieval`→`minics.retrieval.retrieve`→(2 canales, fusión, rerank), `minics.proxy.generation`}; attrs observados: `retrieval.k=4`, `retrieval.rerank.applied=true`, `retrieval.n_fused=3`, `channel.vector.n_candidates=3`, `channel.graph.n_candidates=2`, `fusion.channels="vector,graph"`, `fusion.rrf_k=60`, `fusion.weights.vector=1.0`, `fusion.weights.graph=1.0`, `rerank.applied=true`, `rerank.pool=8`, `grounding.applied=true`, `grounding.sources_count=1`, `grounding.context_tokens=292`, `generation.status="ok"`; export→API **1 291.4 ms** | ✅ |
+| F1 semver público + deprecaciones | §8 | Suite de compatibilidad verde contra 0.7.0; docs API pública | 16 tests. `minics.rag`/`minics.eval`/`minics.proxy` con `__all__` y contrato público documentado (`minics.proxy.__init__` re-exporta app+schemas). `minics.deprecation`: `DeprecationWarning` con mensaje de migración + versión de remoción, ventana **≥2 minors** validada (`0.8.0→0.10.0` OK; `→0.9.0`/`→0.8.1` `ValueError`), `stacklevel` al llamador. `tools/check_compat.py` vs tag `v0.7.0`: **16 módulos, 0 breaking, 8 adiciones** (solo re-exports de `minics.proxy`), `frozen_surface_match=True`, `frozen_matches_tag=True`; snapshot `tests/compat/surface_0_7_0.json` + 7 tests de comportamiento 0.7.0 (`fuse_hit_lists`, chunking, `VectorStore`, `HybridRetriever`, `contextualize_units`, `EvalSuite`, proxy legacy). CI `.github/workflows/tests.yml` (pytest + check_compat). `docs/public-api.md` + patrón de migración en `CHANGELOG.md` | ✅ |
+| F2 cache semántica | §9 | Segunda query idéntica < 50 ms (medido); frescura tras cambio de índice | 14 tests. `minics.cache.SemanticCache` stdlib: clave SHA-256 de `(query normalizada, collection, top_k, grounding, index_version, extra)`, TTL configurable + LRU, validación de versión en `get`. Versión de índice en `app_state` incrementada en cada mutación (documentos, contextualización, incremental, grafo, delete). **Hit cacheado no-streaming 3.61 ms** (1ª query 15.19 ms, 0 llamadas upstream en hit; rango 2.6–4.0 ms); **hit cacheado streaming 5.90 ms** (1ª 12.77 ms; primer chunk con `grounding.cached=true` y mismas fuentes; texto idéntico). **Frescura:** indexar "Norma Nueva" cambia `index_version` → misma query pasa a miss (2ª llamada upstream, `cached=false`) y las fuentes incluyen la nueva unidad; `get()` con versión vieja → `None`. TTL por env (`MINICS_CACHE_TTL=0.05` → miss tras 80 ms). Cache **off por defecto**: forma de respuesta 0.7.0 sin campo `cached` | ✅ |
+| F3 release 0.8.0 + sync GitHub | §10 cierre | Versión 0.8.0, CHANGELOG, JOURNAL, evidencia, suite verde local + CI; push GitHub + tag | `pyproject.toml`/`__init__.py` **0.8.0** (`uv.lock` no tocado; metadatos del venv actualizados con `uv pip install -e . --no-deps --offline`); `CHANGELOG.md` 0.8.0 con guía de migración (sin cambios de código requeridos); `JOURNAL.md` completo; push a GitHub `jasonjimnz/minics` main + tag `v0.8.0` (HEAD local == GitHub); workflows CI `Tests & compatibility` y docs ejecutados en GitHub | ✅ |
+
+**Cierre del ciclo:**
+- Suite completa local: **144 passed, 2 skipped** (`env -u PYTHONPATH
+  .venv/bin/python -m pytest -q`), verde al cierre de cada fase (F0 117+2s,
+  F1 133+2s, F2 144+2s). Skips: backends reales `qdrant`/`pgvector` sin
+  librería/servicio; en CI además se saltan con motivo los tests que requieren
+  el SDK OTel opcional o Phoenix (no instalados allí).
+- **Compatibilidad 0.7.0 verificada**: `python tools/check_compat.py` → 16
+  módulos, **0 breaking**, 8 adiciones; snapshot congelado del tag `v0.7.0`
+  (`frozen_matches_tag=True`); suite de comportamiento 0.7.0 verde; sin cambios
+  de firmas/defaults ⇒ compatible también con 0.6.0 (pin de lt-app).
+- Dependencias: ninguna nueva obligatoria en el core (`minics.otel` import
+  guardado, exporters opcionales; `minics.cache` solo stdlib; `uv.lock` y
+  `pyproject.toml` sin dependencias nuevas).
+- Docs actualizadas: `docs/observability.md`, `docs/public-api.md`,
+  `docs/proxy.md` §9, `docs/configuration.md`, páginas añadidas al generador del
+  sitio (`tools/build_docs.py`).

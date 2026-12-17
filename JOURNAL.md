@@ -923,6 +923,15 @@ capacidades incompleta).
     `minics-mcp`, frontmatter validado con PyYAML: `name=minics-mcp`,
     description 437 chars, `"Use when"` presente).
 - **GitHub:** push a `jasonjimnz/minics` `main` + tag anotado `v0.9.0`
-  (`HEAD` local == Gitea `main` == GitHub `main` == `v0.9.0^{}`); workflows CI
-  `Tests & compatibility` (pytest con extra `mcp` + `check_compat.py`) y
-  `Deploy docs to GitHub Pages` (27 páginas) verificados en verde tras el push.
+  (`HEAD` local == Gitea `main` == GitHub `main` == `v0.9.0^{}`, commit
+  `505fef6`); workflows CI verificados en verde tras el push:
+  - `Tests & compatibility` (run `50086195665`, 1m28s, Python 3.12):
+    `pip install -e ".[dev,mcp]"`, `Run pytest suite` (171 tests: **168
+    passed, 3 skipped** en CI — qdrant/pgvector sin servicio + gate Phoenix sin
+    auth; MCP stdio/http/sse y docs build corren con `.[dev,mcp]`) y
+    `Compatibility check against previous minor (0.7.0)` →
+    `compat check OK: source=tag v0.7.0 modules=16 additions=8
+    frozen_surface_match=True frozen_matches_tag=True`.
+  - `Deploy docs to GitHub Pages` (run `50086195732`, 41s): build + deploy de
+    las **27 páginas** (incluye eval, cache, observability, mcp, public-api,
+    migration-stores).

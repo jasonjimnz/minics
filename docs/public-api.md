@@ -13,6 +13,7 @@ The declared public API is the content of ``__all__`` in these packages:
 | ``minics.eval`` | ``EvalSuite``, ``EvalReport``, ``QueryMetrics``, ``GoldenQuery``, ``GoldenSpan``, ``BaselineSnapshot``, ``GateResult``, ``CompareResult``, ``check_regression``, ``compare_reports``, ``save_baseline``, ``load_baseline``, ``normalize_unit``, ``units_match``, ``hit_unit_label``, ``coerce_golden``, ``QUALITY_METRICS``, ``TIMING_METRICS`` |
 | ``minics.proxy`` | ``create_proxy_app``, ``run_proxy``, ``ChatCompletionRequest``, ``ChatMessage``, ``MinicsOptions``, ``RagOptions``, ``ModelObject``, ``ModelListResponse`` |
 | ``minics.otel`` *(0.8.0)* | ``attach_tracing``, ``detach_tracing``, ``tracing_enabled``, ``is_active``, ``force_flush``, ``span``, ``set_attributes``, ``current_span``, ``current_trace_id``, ``mark_error``, ``otel_endpoint``, ``otel_service_name``, ``otel_headers``, ``otel_protocol``, ``otel_project_name`` |
+| ``minics.cache`` *(0.8.0)* | ``SemanticCache``, ``normalize_query`` |
 | ``minics.deprecation`` *(0.8.0)* | ``deprecated``, ``warn_deprecated``, ``deprecation_message``, ``validate_deprecation_window`` |
 
 Submodules under ``minics.rag.*``, ``minics.eval.*`` and ``minics.proxy.*`` are

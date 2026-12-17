@@ -126,6 +126,19 @@ class RetrievalSettings(BaseModel):
     rerank: RerankSettings = Field(default_factory=RerankSettings)
 
 
+class CacheSettings(BaseModel):
+    """Semantic response cache for proxy ``rag`` requests (off by default).
+
+    TTL in seconds; entries are keyed by query + collection + top_k + grounding
+    + index version (see :mod:`minics.cache`). Env overrides for the proxy:
+    ``MINICS_CACHE_ENABLED``, ``MINICS_CACHE_TTL``, ``MINICS_CACHE_MAX_ENTRIES``.
+    """
+
+    enabled: bool = Field(default=False, description="Enable the semantic cache.")
+    ttl_seconds: float = Field(default=300.0, ge=0.0, description="Entry TTL in seconds.")
+    max_entries: int = Field(default=256, ge=1, le=10000, description="LRU bound.")
+
+
 class VectorStoreSettings(BaseModel):
     """Vector store backend selection (local Chroma by default).
 
@@ -174,6 +187,7 @@ class Config(BaseModel):
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     vector_store: VectorStoreSettings = Field(default_factory=VectorStoreSettings)
+    cache: CacheSettings = Field(default_factory=CacheSettings)
     app: AppSettings = Field(default_factory=AppSettings)
 
     # -- validation ------------------------------------------------------

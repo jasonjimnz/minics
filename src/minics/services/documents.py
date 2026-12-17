@@ -269,6 +269,9 @@ class DocumentService(Service):
                 Path(path).unlink()
         deleted = self.repo.delete(int(document.id))
         if deleted:
+            bump = getattr(self.ctx, "bump_index_version", None)
+            if callable(bump):
+                bump()
             self.emit("document.deleted", f"'{document.title}' deleted")
         return deleted
 

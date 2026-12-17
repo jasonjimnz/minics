@@ -80,6 +80,29 @@ rank/source. Endpoint failures degrade gracefully to the fused order
 (`retrieval.rerank_failed` warning event, `diagnostics.rerank: false`).
 `test_connection` includes a `rerank` report when enabled.
 
+### `cache` — semantic response cache (`CacheSettings`)
+
+Used by the proxy for ``rag`` grounding requests. **Off by default**; a hit
+returns the cached response with the original grounding metadata marked
+``cached: true``. The key includes the query, collection, ``top_k``, grounding
+mode and the **index version** (bumped on every index mutation), so new
+documents/chunks never serve stale context.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | Enable the semantic cache in the proxy. |
+| `ttl_seconds` | float | `300.0` | Entry time-to-live in seconds (0 disables storage). |
+| `max_entries` | int | `256` | LRU bound on stored entries. |
+
+Proxy env overrides: `MINICS_CACHE_ENABLED`, `MINICS_CACHE_TTL`,
+`MINICS_CACHE_MAX_ENTRIES`.
+
+### `vector_store` — vector backend (`VectorStoreSettings`)
+
+`backend` (`chroma` default, `sqlite`, `qdrant`, `pgvector`), `collection`
+(`minics`), `qdrant_url`, `qdrant_api_key` (masked), `pgvector_dsn`,
+`pgvector_table`. See [Vector store backends & migration](migration-stores.md).
+
 ### `app` — desktop/server behaviour (`AppSettings`)
 
 | Key | Type | Default | Meaning |
@@ -180,4 +203,8 @@ Settings screen.
 | Variable | Purpose |
 | --- | --- |
 | `MINICS_HOME` | Redirect the entire home directory (config, db, stores, documents). Used by the test suite. |
+| `MINICS_CACHE_ENABLED` / `MINICS_CACHE_TTL` / `MINICS_CACHE_MAX_ENTRIES` | Proxy semantic cache overrides (see `cache`). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `PHOENIX_PROJECT_NAME`, `PHOENIX_OTEL_AUTH` | Opt-in OpenTelemetry tracing (see [Observability](observability.md)). |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_ACCOUNT_ID`, `LLM_EXTRA_HEADERS` | Cloud LLM for the grounding proxy and contextual chunking (see [Proxy API](proxy.md)). |
+| `PROXY_API_KEY` | Bearer key required by the proxy when set (see [Proxy API](proxy.md)). |
 | `PI_CONFIG_DIR` | Redirect Pi's agent directory for `minics skills install --pi-trust` (default `~/.pi/agent`). |

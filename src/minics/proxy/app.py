@@ -23,6 +23,7 @@ retrieval down → the LLM is called without context and ``grounding.applied`` i
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -33,6 +34,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from minics import __version__
+from minics.cache import SemanticCache
 from minics.llm.client import LLMError, build_openai_client
 from minics.llm.env_client import build_env_llm_client, env_llm_settings
 from minics.otel import (
@@ -80,6 +82,33 @@ def _proxy_api_key() -> str:
     ).strip()
 
 
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return bool(default)
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return float(default)
+    try:
+        return float(raw)
+    except ValueError:
+        return float(default)
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return int(default)
+    try:
+        return int(raw)
+    except ValueError:
+        return int(default)
+
+
 def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
     """Build the proxy FastAPI application.
 
@@ -88,6 +117,19 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
     """
     ctx = ctx or get_context()
     attach_tracing()
+    cache_settings = ctx.config.cache
+    cache_enabled = _env_flag("MINICS_CACHE_ENABLED", cache_settings.enabled)
+    cache_ttl = _env_float("MINICS_CACHE_TTL", cache_settings.ttl_seconds)
+    cache_max_entries = _env_int("MINICS_CACHE_MAX_ENTRIES", cache_settings.max_entries)
+    semantic_cache: SemanticCache | None = (
+        SemanticCache(
+            ttl_seconds=cache_ttl,
+            max_entries=cache_max_entries,
+            index_version=lambda: ctx.index_version(),
+        )
+        if cache_enabled
+        else None
+    )
     app = FastAPI(
         title="MiniCS Proxy",
         version=__version__,
@@ -338,6 +380,13 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
     def health() -> dict[str, Any]:
         config = ctx.config
         env_settings = env_llm_settings()
+        cache_info: dict[str, Any] = {
+            "enabled": semantic_cache is not None,
+            "ttl_seconds": cache_ttl,
+            "max_entries": cache_max_entries,
+        }
+        if semantic_cache is not None:
+            cache_info.update(semantic_cache.stats())
         return {
             "status": "ok" if config.is_ready() else "degraded",
             "service": "minics-proxy",
@@ -347,6 +396,7 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
             "rerank": config.rerank_ready,
             "cloud_llm": env_settings.to_dict(),
             "auth": bool(_proxy_api_key()),
+            "cache": cache_info,
         }
 
     @app.get("/v1/models")
@@ -553,6 +603,100 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
             "retrieval.reason": "" if result is not None else "no_result",
         }
 
+    def _cached_stream_response(content: str, grounding: dict, metadata: dict, model: str):
+        """Replay a cached streaming answer: grounding first, then the content."""
+        first_chunk = {
+            "id": "chatcmpl-minics-cache",
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {"role": "assistant", "content": ""},
+                    "finish_reason": None,
+                }
+            ],
+            "grounding": grounding,
+            "minics": metadata,
+        }
+        yield f"data: {json.dumps(first_chunk, ensure_ascii=False)}\n\n"
+        delta = {"content": content} if content else {}
+        final_chunk = {
+            "id": "chatcmpl-minics-cache",
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": "stop"}],
+        }
+        yield f"data: {json.dumps(final_chunk, ensure_ascii=False)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    def _serve_cached_rag(
+        entry: dict[str, Any],
+        cache: SemanticCache,
+        cache_key: str,
+        root_span: Any,
+        started: float,
+        trace_id: str,
+    ):
+        latency_ms = round((time.time() - started) * 1000, 3)
+        cache_info = {
+            "hit": True,
+            "key": cache_key[:12],
+            "ttl_remaining_seconds": round(cache.ttl_remaining(cache_key), 3),
+        }
+        if entry.get("kind") == "stream":
+            grounding = copy.deepcopy(entry.get("grounding") or {})
+            grounding["cached"] = True
+            metadata = copy.deepcopy(entry.get("metadata") or {})
+            metadata["cached"] = True
+            metadata["latency_ms"] = int(latency_ms)
+            metadata["cache"] = cache_info
+            if trace_id:
+                metadata["trace_id"] = trace_id
+            model = entry.get("model") or metadata.get("model") or "minics"
+            content = str(entry.get("content") or "")
+            set_attributes(
+                root_span,
+                {
+                    "cache.enabled": True,
+                    "cache.hit": True,
+                    "grounding.applied": bool(grounding.get("applied")),
+                    "grounding.sources_count": len(grounding.get("sources") or []),
+                    "grounding.context_tokens": int(grounding.get("context_tokens") or 0),
+                    "http.status_code": 200,
+                    "proxy.latency_ms": latency_ms,
+                },
+            )
+            return StreamingResponse(
+                _cached_stream_response(content, grounding, metadata, model),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        body = copy.deepcopy(entry.get("body") or {})
+        grounding = body.setdefault("grounding", {})
+        grounding["cached"] = True
+        metadata = body.setdefault("minics", {})
+        metadata["cached"] = True
+        metadata["latency_ms"] = int(latency_ms)
+        metadata["cache"] = cache_info
+        if trace_id:
+            metadata["trace_id"] = trace_id
+        set_attributes(
+            root_span,
+            {
+                "cache.enabled": True,
+                "cache.hit": True,
+                "grounding.applied": bool(grounding.get("applied")),
+                "grounding.sources_count": len(grounding.get("sources") or []),
+                "grounding.context_tokens": int(grounding.get("context_tokens") or 0),
+                "http.status_code": 200,
+                "proxy.latency_ms": latency_ms,
+            },
+        )
+        return JSONResponse(content=body)
+
     def _rag_chat_completions(request: ChatCompletionRequest, rag: RagOptions):
         started = time.time()
         mode = rag.grounding
@@ -572,6 +716,36 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
             },
         ) as root_span:
             trace_id = current_trace_id()
+            cache_key: str | None = None
+            cache_key_version = ""
+            if semantic_cache is not None:
+                cache_key_version = ctx.index_version()
+                cache_key = semantic_cache.make_key(
+                    query=query,
+                    collection=resolved_collection,
+                    top_k=rag.top_k,
+                    grounding=mode,
+                    index_version=cache_key_version,
+                    extra={
+                        "rerank": rag.rerank,
+                        "max_context": rag.max_context,
+                        "document_ids": rag.document_ids,
+                        "stream": bool(request.stream),
+                    },
+                )
+                cached_entry = semantic_cache.get(
+                    cache_key, index_version=cache_key_version
+                )
+                if cached_entry is not None:
+                    return _serve_cached_rag(
+                        cached_entry,
+                        semantic_cache,
+                        cache_key,
+                        root_span,
+                        started,
+                        trace_id,
+                    )
+                set_attributes(root_span, {"cache.enabled": True, "cache.hit": False})
             # 1-2. retrieval first (never leaves the local network).
             with span(
                 "minics.proxy.retrieval",
@@ -623,6 +797,10 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
                 grounding = _context_grounding(
                     candidates, context, mode, reason, streaming=True
                 )
+                if semantic_cache is not None:
+                    grounding["cached"] = False
+                    metadata["cached"] = False
+                    metadata["cache"] = {"hit": False, "key": (cache_key or "")[:12]}
                 payload = _upstream_payload(request, options)
                 payload["model"] = model
                 parent = current_span()
@@ -645,6 +823,9 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
                         metadata,
                         model,
                         parent_span=parent,
+                        cache=semantic_cache,
+                        cache_key=cache_key,
+                        cache_version=cache_key_version,
                     ),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -727,6 +908,21 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
             body["grounding"] = grounding
             metadata["latency_ms"] = int((time.time() - started) * 1000)
             body["minics"] = metadata
+            if semantic_cache is not None and cache_key:
+                grounding["cached"] = False
+                metadata["cached"] = False
+                metadata["cache"] = {"hit": False, "key": cache_key[:12]}
+                stored = copy.deepcopy(body)
+                stored_grounding = stored.get("grounding") or {}
+                stored_metadata = stored.get("minics") or {}
+                for key in ("cached", "cache", "latency_ms", "trace_id"):
+                    stored_metadata.pop(key, None)
+                stored_grounding.pop("cached", None)
+                semantic_cache.set(
+                    cache_key,
+                    {"kind": "response", "body": stored},
+                    index_version=cache_key_version,
+                )
             set_attributes(
                 root_span,
                 {
@@ -752,6 +948,9 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
         model,
         *,
         parent_span=None,
+        cache: SemanticCache | None = None,
+        cache_key: str | None = None,
+        cache_version: str = "",
     ):
         """SSE stream with ``grounding`` in the first (empty-delta) chunk."""
         with span(
@@ -788,12 +987,17 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
             yield f"data: {_grounding_dict_block(first_chunk)}\n\n"
             chunks = 0
             ttfb_ms: float | None = None
+            answer_parts: list[str] = []
             try:
                 for chunk in stream:
                     if ttfb_ms is None:
                         ttfb_ms = (time.perf_counter() - generation_started) * 1000
                     chunks += 1
                     body = chunk.model_dump(exclude_none=True)
+                    for choice in body.get("choices") or []:
+                        content_piece = ((choice or {}).get("delta") or {}).get("content")
+                        if content_piece:
+                            answer_parts.append(str(content_piece))
                     yield f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
                 set_attributes(
                     generation_span,
@@ -806,6 +1010,24 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
                         ),
                     },
                 )
+                if cache is not None and cache_key:
+                    content = "".join(answer_parts)
+                    stored_grounding = copy.deepcopy(grounding)
+                    stored_metadata = copy.deepcopy(metadata)
+                    stored_grounding.pop("cached", None)
+                    for key in ("cached", "cache", "latency_ms", "trace_id"):
+                        stored_metadata.pop(key, None)
+                    cache.set(
+                        cache_key,
+                        {
+                            "kind": "stream",
+                            "content": content,
+                            "grounding": stored_grounding,
+                            "metadata": stored_metadata,
+                            "model": model,
+                        },
+                        index_version=cache_version,
+                    )
                 yield "data: [DONE]\n\n"
             except Exception as exc:  # noqa: BLE001 - best effort mid-stream error
                 LOGGER.exception("rag stream failed")

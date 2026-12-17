@@ -369,6 +369,9 @@ class GraphIndexer(Service):
                 f"Graph {chunk.index + 1}/{total}",
             )
 
+        bump = getattr(self.ctx, "bump_index_version", None)
+        if callable(bump):
+            bump()
         self.ctx.bus.publish(
             type="graph.indexed",
             level="success",
@@ -381,6 +384,9 @@ class GraphIndexer(Service):
     def remove_document(self, ref: int | str) -> None:
         document = self._document(ref)
         self.store.delete_document(int(document.id))
+        bump = getattr(self.ctx, "bump_index_version", None)
+        if callable(bump):
+            bump()
 
     def reindex_all(self, *, progress: Progress | None = None) -> dict:
         documents = self.documents.list()

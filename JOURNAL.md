@@ -493,3 +493,74 @@ inexistente, workflow CI inexistente).
   `0.8.0→0.9.0` y `0.8.0→0.8.1` → `ValueError`); warning con mensaje de
   migración y `stacklevel` al llamador.
 - Suite completa: **133 passed, 2 skipped** en 29.00 s.
+
+---
+
+## F2 — Cache semántica (MEJORAS §9)
+
+**Gate:** segunda query idéntica < 50 ms (medido); test de frescura: índice con
+una unidad nueva → no se sirve el contexto del índice anterior.
+
+**Tests rojos primero:** `tests/test_cache.py` (14 tests) → rojo (10 fallos:
+`minics.cache` inexistente, `AppContext` sin versión de índice, config sin
+`cache`, integración proxy ausente).
+
+**Implementación:**
+- `src/minics/cache.py` (stdlib: `hashlib`, `json`, `threading`, `OrderedDict`,
+  `time.monotonic`): `SemanticCache(ttl_seconds, max_entries, clock,
+  index_version)` con `make_key(query, collection, top_k, grounding,
+  index_version, extra)` = **SHA-256 de
+  `(query normalizada, collection, top_k, grounding, index_version, extra)`**;
+  `get/set` con TTL, LRU (`move_to_end`, expulsión al superar `max_entries`),
+  verificación de `index_version` en cada `get` (entrada de índice viejo se
+  descarta → miss), `invalidate_version()`, `ttl_remaining()`, `clear()`,
+  `stats()` (hits/misses/stores/evictions/expired/invalidated/entries).
+- Versión de índice: `AppContext.index_version()` (persistida en
+  `app_state["index_version"]`) y `AppContext.bump_index_version()`;
+  incrementada en cada mutación del índice: `DocumentIndexer.index_document`,
+  `remove_document`, `contextualize_document` (si cambió algo),
+  `incremental_index` (si changed/deleted/embedded), `GraphIndexer.
+  index_document/remove_document`, `DocumentService.delete`.
+- Config `cache: CacheSettings {enabled=False, ttl_seconds=300, max_entries=256}`
+  (off por defecto — el camino legacy `minics` y las respuestas sin cache
+  conservan la forma 0.7.0 exacta, sin campo `cached`). Overrides de env del
+  proxy: `MINICS_CACHE_ENABLED`, `MINICS_CACHE_TTL`, `MINICS_CACHE_MAX_ENTRIES`.
+- Proxy (`rag` contract): clave con extra `{rerank, max_context, document_ids,
+  stream}`; hit no-streaming → cuerpo cacheado con `grounding` original +
+  `grounding.cached=true`, `minics.cached=true`, `minics.latency_ms` medido,
+  `minics.cache={hit, key, ttl_remaining_seconds}`, `trace_id` actual si tracing;
+  miss → `cached: false` + `minics.cache`; streaming miss acumula el contenido
+  y guarda la entrada al terminar; streaming hit → primer chunk con
+  `grounding.cached=true` (`role: assistant`, delta vacío) + chunk delta con el
+  contenido completo + `[DONE]`, sin llamada al upstream; `/health` expone
+  `cache` (enabled + stats); spans con `cache.enabled`/`cache.hit`.
+- Docs: `docs/proxy.md` §9, `docs/configuration.md` (`cache`, `vector_store`,
+  variables de entorno), `docs/public-api.md` (`minics.cache`).
+
+**Evidencia medida (cliente TestClient + upstream LLM mock local, store SQLite,
+embeddings BOW deterministas):**
+- **Gate caché no-streaming:** 1ª query **15.19 ms** (miss, 1 llamada upstream),
+  2ª query idéntica **3.61 ms** (hit, 0 llamadas upstream) → **< 50 ms**
+  (rango observado entre ejecuciones: hit 2.6–4.0 ms). Respuesta cacheada con
+  `grounding.sources` idénticos a la original, `applied=true`,
+  `cached=true` en `grounding` y `minics`.
+- **Gate streaming:** 1ª petición **12.77 ms** (2 chunks, miss); 2ª idéntica
+  **5.90 ms** (hit, 0 llamadas upstream; rango observado 4.6–5.9 ms), primer
+  chunk con `grounding.cached=true` y `sources` iguales, texto ensamblado igual
+  al original.
+- Claves: query normalizada (espacios/mayúsculas) → misma clave; cambios de
+  `query`/`collection`/`top_k`/`grounding`/`index_version` → claves distintas
+  (y misses medidos: top_k, hybrid, otra query → 4 llamadas upstream).
+- **Frescura:** tras indexar "Norma Nueva" (index + graph), `ctx.index_version()`
+  cambia, la misma query pasa de hit a **miss** (2ª llamada upstream,
+  `cached=false`) y las fuentes frescas incluyen "Norma Nueva" (ausente en la
+  respuesta cacheada antigua); `cache.get(old_key)` con versión vieja → `None`
+  (`invalidated` contabilizado).
+- TTL: con `MINICS_CACHE_TTL=0.05` (override de env sobre config deshabilitada)
+  → hit inmediato y miss tras 80 ms (2 llamadas upstream).
+- LRU/TTL unitarios con reloj falso: expulsión del menos reciente al superar
+  `max_entries`, expiración por TTL, contadores `hits/misses/evictions/expired/
+  invalidated`.
+- Compat: cache deshabilitada por defecto → respuestas sin campo `cached`
+  (forma 0.7.0 intacta); `tools/check_compat.py` OK (0 breaking, 8 adiciones).
+- Suite completa: **144 passed, 2 skipped** en 30.96 s.

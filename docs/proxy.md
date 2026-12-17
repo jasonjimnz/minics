@@ -592,3 +592,59 @@ A runnable version lives in `examples/proxy_grounding.py`.
 | `502` on every call | `LLM_BASE_URL` reachable? `LLM_MODEL` set? Cloud key valid? `GET /health` shows `cloud_llm`. |
 | `grounding.applied: false` | Is the corpus indexed (`minics reindex`)? Did the model cite `[n]`? See `grounding.reason`. |
 | Empty/odd sources | Check `rag.collection` matches the indexed collection; `rag.top_k` / `rag.max_context`. |
+
+
+---
+
+## 9. Semantic response cache (optional)
+
+The proxy can cache `rag` grounding responses (off by default). Enable it in
+config (`cache.enabled` / `cache.ttl_seconds` / `cache.max_entries`) or via env
+overrides:
+
+```bash
+export MINICS_CACHE_ENABLED=1
+export MINICS_CACHE_TTL=300          # seconds
+export MINICS_CACHE_MAX_ENTRIES=256  # LRU bound
+```
+
+**Cache key** = SHA-256 of `(normalized query, collection, top_k, grounding
+mode, index version, {rerank, max_context, document_ids, stream})`. The **index
+version** lives in the store (`app_state.index_version`) and is bumped by every
+index mutation (index, remove, contextualize, incremental sync, document
+delete) — entries produced under an older index are never served. TTL is
+monotonic-clock based and entries are evicted LRU.
+
+**Hit semantics (non-streaming):** the cached response body is returned with
+the original `grounding` metadata (`sources`, `context_tokens`, `applied`,
+`minics.retrieval`) and `grounding.cached: true` + `minics.cached: true`,
+`minics.latency_ms` = measured cache-hit latency, `minics.cache = {hit, key,
+ttl_remaining_seconds}`. Misses carry `cached: false` + `minics.cache`.
+
+**Streaming:** a cache miss stores the grounded answer once the stream finishes
+(grounding + accumulated content). A cached streaming request replays the
+grounding on the **first chunk** (`role: assistant`, empty delta,
+`grounding.cached: true`) followed by one delta chunk with the full content and
+`[DONE]` — no upstream LLM call.
+
+**Freshness:** after indexing a new document/unit, the index version changes,
+so the same query misses the cache and retrieves fresh context.
+
+`GET /health` exposes `cache: {enabled, ttl_seconds, max_entries, hits, misses,
+stores, evictions, expired, invalidated, entries, index_version}`.
+
+The cache is usable from the library too:
+
+```python
+from minics.cache import SemanticCache
+from minics.services.context import get_context
+
+ctx = get_context()
+cache = SemanticCache(ttl_seconds=300, index_version=ctx.index_version)
+key = cache.make_key(query="…", collection="minics", top_k=12, grounding="strict")
+```
+
+Measured gate (local upstream, 2026-12-17): cached non-streaming hit **≈ 3.6 ms**
+(first call ≈ 15 ms); cached streaming hit **≈ 5.9 ms** (first stream ≈ 13 ms) —
+both well under the 50 ms gate. The legacy `minics` request block is not cached
+(0.7.0 behaviour unchanged).

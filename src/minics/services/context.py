@@ -20,9 +20,13 @@ from minics.core.db import Database
 from minics.core.events import EventBus, get_event_bus
 from minics.core.jobs import JobManager, get_job_manager
 from minics.core.paths import MinicsPaths, get_paths
+from minics.core.utils import utcnow_iso
 
 if TYPE_CHECKING:  # pragma: no cover
     pass
+
+#: ``app_state`` key holding the retrieval index version (semantic cache key).
+INDEX_VERSION_KEY = "index_version"
 
 
 class AppContext:
@@ -68,6 +72,34 @@ class AppContext:
         for key in [k for k in self._services if str(k).startswith("vectorstore:")]:
             self._services.pop(key, None)
         return config
+
+    # -- index version ---------------------------------------------------
+    def index_version(self) -> str:
+        """Monotonic version of the retrieval index (bumped on every mutation).
+
+        Stored in ``app_state``; used by the semantic cache so entries produced
+        under an older index are never served.
+        """
+        row = self.db.query_one(
+            "SELECT value FROM app_state WHERE key = ?", (INDEX_VERSION_KEY,)
+        )
+        return str(row["value"]) if row is not None else "0"
+
+    def bump_index_version(self) -> int:
+        """Increment and persist the index version; returns the new version."""
+        with self._lock:
+            try:
+                current = int(self.index_version())
+            except ValueError:
+                current = 0
+            new_version = current + 1
+            self.db.execute(
+                "INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+                "updated_at = excluded.updated_at",
+                (INDEX_VERSION_KEY, str(new_version), utcnow_iso()),
+            )
+            return new_version
 
     # -- storage ---------------------------------------------------------
     @property

@@ -119,6 +119,9 @@ class DocumentIndexer(Service):
         self.documents.set_status(
             int(document.id), DocumentStatus.READY.value, error="", chunk_count=len(chunks)
         )
+        bump = getattr(self.ctx, "bump_index_version", None)
+        if callable(bump):
+            bump()
         self.ctx.bus.publish(
             type="document.indexed",
             level="success",
@@ -434,6 +437,11 @@ class DocumentIndexer(Service):
 
         # Deduplicate counters: reused_units counts unchanged docs + reused
         # units inside changed docs; embedded_units counts new/changed ones.
+        bump = getattr(self.ctx, "bump_index_version", None)
+        if callable(bump) and (
+            stats["changed_docs"] or stats["deleted_units"] or stats["embedded_units"]
+        ):
+            bump()
         _noop(progress, 1.0, "Index synced")
         return stats
 
@@ -558,6 +566,9 @@ class DocumentIndexer(Service):
             batches += 1
             _noop(progress, min(1.0, (start + len(batch)) / max(1, len(changed))), "Re-embedded")
 
+        bump = getattr(self.ctx, "bump_index_version", None)
+        if callable(bump) and changed:
+            bump()
         self.ctx.bus.publish(
             type="document.contextualized",
             level="success",
@@ -600,6 +611,9 @@ class DocumentIndexer(Service):
         self.store.delete_document(int(document.id))
         self.chunks.clear_for_document(int(document.id))
         self.documents.set_status(int(document.id), DocumentStatus.READY.value, chunk_count=0)
+        bump = getattr(self.ctx, "bump_index_version", None)
+        if callable(bump):
+            bump()
 
     def reindex_all(self, *, progress: Progress | None = None) -> dict:
         documents = self.documents.list()

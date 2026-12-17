@@ -207,3 +207,35 @@ GitHub + tag `v0.8.0` al cierre. Regla dura respetada: **solo adiciones**
 - Docs actualizadas: `docs/observability.md`, `docs/public-api.md`,
   `docs/proxy.md` §9, `docs/configuration.md`, páginas añadidas al generador del
   sitio (`tools/build_docs.py`).
+
+
+---
+
+## Evidencia de implementación (0.8.0 → 0.9.0)
+
+Sección añadida al cerrar el ciclo 0.9.0; el plan de referencia (arriba) no se
+ha editado. Detalle completo por fase (tests, hallazgos, métricas medidas) en
+`JOURNAL.md`. Fases ejecutadas en orden `BUILD_PLAN.md`: **M1 → M2 → M3 → M4**,
+TDD (tests rojos primero), suite verde por fase, commits a Gitea por fase y push
+a GitHub + tag `v0.9.0` al cierre. Regla dura respetada: **solo adiciones**
+(superficie pública 0.8.0/0.7.0/0.6.0 intacta).
+
+| Fase | Gate | Evidencia medida | Estado |
+| --- | --- | --- | --- |
+| M1 skills + generador | Tests de skills verdes + correcciones commiteadas + auditoría en JOURNAL | 6 tests de auditoría (`tests/test_skills_audit.py`) sobre las 13 skills: frontmatter YAML estricto, `name` = directorio ≤64, `description` ≤1024 con `"Use when …"` (límite real Agent Skills/Pi/OpenCode/Codex, no 60), ≥20 líneas `minics …` de las skills parseadas contra argparse (0 flags/subcomandos inexistentes), referencias `docs/*.md` resueltas, llamadas Python `ctx.<servicio>.<método>` contra las clases reales, `.agents/skills` == bundle, instalación en destino validada/idempotente/dry-run/force, skill malformada rechazada sin escribir. Fixes: `--index` inexistente → flags reales; `--status review` → `in_review`; `ctx.authoring.enhance/evaluate/generate` → `enhance_entry_fields`/`evaluate_entry`/`generate_entry`; dimensiones reales; retrieval/proxy/setup/server/python/main/skills actualizadas; nueva skill `minics-mcp` (13ª). `validate_skill()` en el instalador (antes y después de copiar). | ✅ |
+| M2 MCP + autoconfig | Handshake MCP real (`initialize` + `list_tools` + `call_tool` retrieval) con cliente commiteado; autoconfig en sandbox (create → re-run no-op); tests verdes; `docs/mcp.md` | 13 tests. **Handshake real** contra `minics --home <h> mcp`: **stdio** (10 tools con description+schema; `retrieve` → chunks con `diagnostics.channels` vector+graph y hits ≥1; `documents_list/import/index`, `datasets_create/list`, `entries_list`, `eval_run` → `recall_at_k=1.0`, `proxy_chat_completions` → `grounding.applied=true` con fuentes, `skills_list` → 13), **streamable HTTP** (`/mcp`) y **SSE** (`/sse`). `minics mcp` sin extra `mcp` → error accionable y exit 1; `import minics.mcp_server` no importa `mcp`. **Autoconfig** en sandbox (8 objetivos): dry-run sin escrituras; `--apply` escribe solo `minics` preservando otros servidores/claves/comentarios; 2ª pasada todo `noop` byte-idéntica; entry obsoleta → `update`; configs malformadas → `skip` sin tocar; directorios de agente sin config → `create`; CLI `--autoconfig/--apply/--dry-run/--json` verificado. | ✅ |
+| M3 documentación completa | Matriz completa (feature → doc → estado) en JOURNAL; build de docs verde; `pip install` desde PyPI documentado y probado | 6 tests de cobertura (`tests/test_docs_coverage.py`): navegación ↔ `docs/*.md` completa, 18/18 subcomandos en `docs/cli.md`, ≥30 invocaciones `minics …` de `cli/getting-started/index/mcp` validadas contra argparse, matriz de 22 capacidades con marcadores por página, 13 skills + límites en `docs/skills.md`, build real del sitio con `tools/build_docs.py` → **27 páginas**. Páginas nuevas `docs/eval.md` y `docs/cache.md`; correcciones de flags/API/versiones obsoletas; GHCR documentado en `docs/docker.md`; instalación PyPI en index/getting-started/installation. | ✅ |
+| M4 release 0.9.0 + PyPI + GitHub | `pip install minichat-studio==0.9.0` en venv efímero desde PyPI real + `minics --version` 0.9.0 + `minics skills install` desde la instalación PyPI; suite verde; HEAD local == Gitea == GitHub; tag `v0.9.0`; CI verde | `pyproject.toml`/`__init__.py` **0.9.0**; `CHANGELOG.md` 0.9.0 con guía de migración (sin cambios de código); `python -m build` (sdist+wheel) + `twine check` + `twine upload` a PyPI (`minichat-studio 0.9.0`, credenciales de `~/.pypirc`, perms 600, sin exponer el token); `tests/test_docs_coverage.py` y suite completa **169 passed, 2 skipped**; `tools/check_compat.py` OK (16 módulos, 0 breaking, 8 adiciones); push a GitHub `jasonjimnz/minics` `main` + tag `v0.9.0`; CI de GitHub (`Tests & compatibility` y docs) verde; venv efímero con instalación real desde PyPI verificada (`minics 0.9.0`, 13 skills instaladas). | ✅ |
+
+**Cierre del ciclo:**
+- Suite local: **169 passed, 2 skipped** (`env -u PYTHONPATH .venv/bin/python
+  -m pytest -q`), verde al cierre de cada fase (base 144+2s → M1 150+2s → M2
+  163+2s → M3 169+2s).
+- **Compatibilidad**: `tools/check_compat.py` → 16 módulos, **0 breaking**, 8
+  adiciones contra el tag `v0.7.0`; sin cambios de firmas/defaults ⇒ compatible
+  con 0.6.0/0.7.0/0.8.0.
+- **Dependencias**: ninguna nueva obligatoria en el core; extras opcionales
+  `mcp = ["mcp>=1.0"]` y `dev` (+`markdown`, `pygments`).
+- `MEJORAS_MINICS.md`: sección final «Evidencia de implementación (0.8.0 →
+  0.9.0)»; `JOURNAL.md` completo; `CHANGELOG.md` 0.9.0; `docs/` con las 27
+  páginas cubriendo CLI (18 subcomandos) y todas las capacidades públicas.

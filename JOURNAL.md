@@ -879,3 +879,50 @@ capacidades incompleta).
   **27 páginas** generadas, nav con MCP/Eval/Cache/Observability/Public API.
 - Suite completa: **169 passed, 2 skipped** en 48.44 s; `ruff check` limpio;
   `tools/check_compat.py` OK (0 breaking).
+
+---
+
+## M4 — Release 0.9.0 + PyPI (Twine) + GitHub
+
+- Versión **0.9.0** en `pyproject.toml` y `src/minics/__init__.py`
+  (`minics.__version__ == "0.9.0"`; editable del venv actualizado con
+  `uv pip install -e . --no-deps --offline`). `uv.lock` **sincronizado** con
+  `uv lock` tras añadir los extras `mcp` (`mcp>=1.0`) y `dev`
+  (`markdown>=3.5`, `pygments>=2.17`).
+- `CHANGELOG.md`: entrada **0.9.0** (Added M1/M2/M3, Changed, Deprecated:
+  ninguno, Migration guide 0.8.0 → 0.9.0 sin cambios de código; nota: 0.8.0 no
+  se publicó en PyPI, se sube 0.9.0).
+- `JOURNAL.md`: secciones M1–M4 + cierre; `MEJORAS_MINICS.md`: sección final
+  «Evidencia de implementación (0.8.0 → 0.9.0)» (plan original sin editar).
+- Suite local final: **169 passed, 2 skipped** (49.03 s);
+  `tools/check_compat.py` OK (16 módulos, 0 breaking, 8 adiciones vs tag
+  `v0.7.0`, `frozen_surface_match=True`, `frozen_matches_tag=True`); `ruff
+  check` limpio en `src`, `tests`, `tools/check_compat.py`,
+  `tools/verify_otel_phoenix.py`; build de docs: **27 páginas**.
+- **Build + PyPI (Twine 7.0.0 instalado en el venv, no es dependencia del
+  proyecto):**
+  - `python -m build` → `dist/minichat_studio-0.9.0-py3-none-any.whl` (273 kB,
+    102 ficheros, **13 skills** incluidas, módulos nuevos `otel/`, `eval/`,
+    `cache.py`, `mcp_server.py`, `autoconfig.py`, `deprecation.py`, metadata
+    `0.9.0`, extras `dev`/`mcp`) y `minichat_studio-0.9.0.tar.gz` (292 kB).
+  - `twine check dist/*` → PASSED (wheel + sdist).
+  - `~/.pypirc` verificado: existe, permisos **600**, sección `[pypi]` presente
+    (token **nunca** impreso ni commiteado); propiedad del paquete verificada en
+    pypi.org (`author_email = jasonjimenezcruz@gmail.com`; última versión
+    publicada antes: 0.5.1).
+  - `python -m twine upload dist/* --non-interactive` → **subido**:
+    `https://pypi.org/project/minichat-studio/0.9.0/` (wheel + sdist).
+- **Gate PyPI (venv efímero, instalación real desde PyPI, no local):**
+  - `uv venv` nuevo en `/tmp/minics-pypi-gate/venv` +
+    `uv pip install minichat-studio==0.9.0` → instalado en
+    `venv/lib/python3.13/site-packages/minics` (no editable);
+    `minics.__version__ == 0.9.0`, `importlib.metadata.version == 0.9.0`.
+  - `minics --version` → `minics 0.9.0`.
+  - `minics info --home …` → store resuelto correctamente.
+  - `minics skills install --dir …` → **13 installed, 0 skipped** (incluye
+    `minics-mcp`, frontmatter validado con PyYAML: `name=minics-mcp`,
+    description 437 chars, `"Use when"` presente).
+- **GitHub:** push a `jasonjimnz/minics` `main` + tag anotado `v0.9.0`
+  (`HEAD` local == Gitea `main` == GitHub `main` == `v0.9.0^{}`); workflows CI
+  `Tests & compatibility` (pytest con extra `mcp` + `check_compat.py`) y
+  `Deploy docs to GitHub Pages` (27 páginas) verificados en verde tras el push.

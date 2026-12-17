@@ -22,6 +22,96 @@ Policy and tooling: see `docs/public-api.md` (declared public API, deprecation
 window ≥2 minors enforced by `minics.deprecation`, compatibility check
 `tools/check_compat.py` + `tests/test_compat_0_7_0.py` run in CI).
 
+## [0.9.0] — 2026-12-17
+
+Ciclo 0.9.0: auditoría y validación del generador de skills, **servidor MCP**
+con autoconfiguración de agentes, documentación completa de todo lo que puede
+hacer MiniCS y **primera publicación en PyPI desde 0.5.1** (`minichat-studio`
+0.9.0). Release **aditiva**: nada de la API pública 0.8.0/0.7.0/0.6.0 cambia de
+firma ni de comportamiento por defecto.
+
+### Added — M1 skills (13 skills bundled)
+- Auditoría de las 12 skills existentes y corrección de comandos/API obsoletos o
+  inexistentes: `minics documents --import … --index` (flag inexistente →
+  import indexa por defecto, `--no-index`, `--index-ref`), `minics entries
+  --status review` → `in_review`, `ctx.authoring.enhance/evaluate/generate` →
+  `enhance_entry_fields`/`evaluate_entry`/`generate_entry` + dimensiones reales
+  (`clarity`, `correctness`, `completeness`, `instruction_following`, `format`,
+  `safety`); `minics-retrieval` y `minics-proxy` reescritas para 0.9.0
+  (jerárquico/contextual/incremental/multi-store, eval, OTel, contrato `rag`,
+  auth, cache, cloud env); `minics-setup`, `minics-server`, `minics-python`,
+  `minics` y `minics-skills` actualizadas.
+- Nueva skill **`minics-mcp`** (13ª): MCP server (tools, transportes) y
+  `--autoconfig`.
+- `skills_install.validate_skill()`: frontmatter YAML estricto (PyYAML), claves
+  permitidas, `name` == directorio (minúsculas/dígitos/guiones, ≤64), `description`
+  con `"Use when …"` (≤1024 — límite real de Agent Skills/Pi/OpenCode/Codex),
+  `: ` sin comillas rechazado, cuerpo con H1; el instalador valida **antes** y
+  **después** de copiar (una skill malformada aborta sin escribir nada) y sigue
+  siendo idempotente (`--force` reescribe). `bundled_skills()` mantiene `name` =
+  directorio.
+
+### Added — M2 MCP server + autoconfiguración
+- `minics mcp` — servidor MCP (dependencia **opcional** `minichat-studio[mcp]`,
+  nunca importada por el core: `import minics.mcp_server` no importa `mcp`;
+  sin el extra, error accionable y código 1): 10 herramientas — `retrieve`
+  (híbrido vector+grafo+rerank), `documents_import`, `documents_list`,
+  `documents_index` (`contextual` opcional), `datasets_list`, `datasets_create`,
+  `entries_list`, `proxy_chat_completions` (proxy `rag`/legacy in-process),
+  `eval_run` (`EvalSuite`), `skills_list`. Transportes: `stdio` (default),
+  `http` (streamable HTTP, `/mcp`) y `sse` (`/sse`).
+- `minics mcp --autoconfig` — detecta entornos de agente y añade/actualiza
+  **solo** la entry `minics` (`minics mcp`): `hermes` (`~/.hermes/config.yaml`,
+  `HERMES_HOME`; YAML preservando comentarios), `codex`
+  (`~/.codex/config.toml`, `CODEX_HOME`; TOML), `claude` (`~/.claude.json` o
+  `~/.claude/settings.json`; JSON `mcpServers`), `opencode`
+  (`~/.config/opencode/opencode.json`; `mcp` local), `openclaw`
+  (`~/.openclaw/mcp.json`, `OPENCLAW_HOME`), `agents-global`
+  (`~/.agents/mcp.json`), `project-mcp` (`<cwd>/.mcp.json`) y `project-agents`
+  (`<cwd>/.agents/mcp.json`). Dry-run por defecto (`--apply` escribe;
+  `--dry-run` gana), idempotente (2ª pasada `noop` byte-idéntica), validación
+  round-trip antes de escribir (solo puede cambiar `mcp_servers.minics`),
+  `skip` en configs malformadas o formas inesperadas, escritura atómica
+  preservando permisos, `--json` de una línea.
+- Extra `mcp = ["mcp>=1.0"]` en `pyproject.toml`; CI instala `.[dev,mcp]`.
+- Nueva skill `minics-mcp`; docs `docs/mcp.md`.
+
+### Added — M3 documentación completa
+- Nuevas páginas `docs/eval.md` y `docs/cache.md`; `docs/cli.md` reescrito con
+  los 18 subcomandos y flags reales; `docs/index.md`, `docs/getting-started.md`
+  y `docs/installation.md` con instalación desde PyPI (+ extras `[mcp]` y
+  exporters OTel opcionales); `docs/features.md` con eval/OTel/cache/proxy
+  grounding/MCP; `docs/skills.md` con las 13 skills y límites de formato;
+  `docs/public-api.md` con `minics.mcp_server`/`minics.autoconfig`;
+  `docs/libraries.md` (backends de vector store + extras opcionales);
+  `docs/development.md` (CI, compat, módulos de test); `docs/docker.md` con la
+  imagen GHCR y proxy/MCP en contenedor; versiones obsoletas corregidas en
+  `docs/proxy.md`/`docs/serving.md`; `tools/build_docs.py` incluye
+  `eval`/`cache`/`migration-stores`.
+- `tests/test_docs_coverage.py`: navegación completa, 18/18 subcomandos,
+  invocaciones CLI de docs validadas contra argparse, matriz de 22 capacidades,
+  catálogo de skills y build real del sitio (27 páginas).
+- `dev` extra añade `markdown>=3.5` y `pygments>=2.17`.
+
+### Changed
+- Sin cambios de comportamiento por defecto: tracing off, cache off, mismas
+  firmas/defaults; `minics.proxy`, `minics.rag`, `minics.eval` intactos
+  (`tools/check_compat.py` vs `v0.7.0`: 16 módulos, 0 breaking, 8 adiciones).
+- `docker-compose.ghcr.yml`: ejemplo de tag `0.9.0`.
+
+### Deprecated
+- Ninguno en 0.9.0.
+
+### Migration guide (0.8.0 → 0.9.0)
+- **No se requiere ningún cambio de código**: todas las adiciones son
+  opcionales y la superficie pública de 0.8.0 (y 0.7.0/0.6.0) se mantiene.
+- Para usar el servidor MCP: `pip install 'minichat-studio[mcp]'` y
+  `minics mcp` (o `minics mcp --autoconfig --apply` para agentes).
+- Para actualizar las skills instaladas tras subir de versión:
+  `minics skills install --force`.
+- Publicación: `minichat-studio==0.9.0` en PyPI (se salta 0.8.0, que no se
+  publicó en PyPI; 0.7.0/0.8.0 siguen disponibles vía GitHub/tag).
+
 ## [0.8.0] — 2026-12-17
 
 Ciclo 0.8.0 (puntos 7, 8 y 9 de `MEJORAS_MINICS.md`): observabilidad OTel

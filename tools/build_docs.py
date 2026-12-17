@@ -69,6 +69,8 @@ PAGES: list[tuple[str, str, str, str]] = [
      "The OpenAI-compatible endpoint: grounding, the minics metadata block, payloads and clients.", "Running"),
     ("observability", "Observability (OTel)",
      "Opt-in OpenTelemetry tracing: span hierarchy, attributes, Phoenix export and verification.", "Running"),
+    ("mcp", "MCP server & autoconfig",
+     "minics mcp tools over stdio/http/sse, agent autoconfiguration and safety guarantees.", "Running"),
     ("docker", "Docker", "Running MiniCS as a server container: build, volumes, operations.", "Running"),
     ("api", "HTTP API", "Every REST endpoint, the SSE stream, background jobs, error mapping.", "Reference"),
     ("public-api", "Public API & semver",

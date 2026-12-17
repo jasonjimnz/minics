@@ -656,3 +656,114 @@ reales de las 12, comandos+flags del CLI parseados contra argparse — ≥20 lí
 instalación en destino válida/idempotente/dry-run/force) + `tests/
 test_skills_install.py` (3) verdes. Suite completa: **150 passed, 2 skipped**.
 Compat 0.8.0/0.7.0 intacta: `tools/check_compat.py` OK (0 breaking).
+
+---
+
+## M2 — Sistema MCP + autoconfiguración
+
+**Gate:** handshake MCP real (`initialize` + `list_tools` + `call_tool` de
+retrieval) vía cliente MCP de prueba commiteado; autoconfig probado en sandbox
+aislado (create → re-run no-op); tests verdes; `docs/mcp.md` commiteado.
+
+**Tests rojos primero:** `tests/mcp_test_client.py` (cliente MCP commiteado:
+stdio / streamable-http / sse + `parse_tool_result`), `tests/test_mcp_server.py`
+(6 tests) y `tests/test_autoconfig.py` (7 tests) → rojo (`minics.mcp_server` y
+`minics.autoconfig` inexistentes, subcomando `minics mcp` inexistente).
+
+**Decisión de dependencias:** el SDK oficial `mcp` es **opcional** — extra
+`mcp = ["mcp>=1.0"]` en `pyproject.toml` (instalado en el venv de pruebas:
+`mcp 2.3.0`); `import minics.mcp_server` **no** importa `mcp` (verificado en
+subproceso: `"mcp" not in sys.modules`), `import_server_class()` soporta
+`mcp.server.mcpserver.MCPServer` (mcp 2.x) y `mcp.server.fastmcp.FastMCP`
+(1.x) con fallback; sin el extra → `McpUnavailableError` accionable
+(`pip install 'minichat-studio[mcp]'`) y `minics mcp` sale con código 1 y el
+mensaje en stderr. CI (`tests.yml`) instala `.[dev,mcp]` para correr el gate.
+
+**Implementación:**
+- `src/minics/mcp_server.py`: 10 herramientas MCP (`MCP_TOOL_NAMES`):
+  `retrieve` (híbrido vector+grafo+rerank opcional → chunks/citations/
+  context_text/diagnostics), `documents_import` (archivo local + indexado por
+  defecto, vector+grafo), `documents_list`, `documents_index` (`contextual`
+  opcional con LLM de env o fallback), `datasets_list`, `datasets_create`,
+  `entries_list`, `proxy_chat_completions` (proxy in-process vía TestClient;
+  contrato `rag` o legacy `minics`), `eval_run` (`EvalSuite` sobre golden →
+  report dict), `skills_list` (skills bundled + estado de instalación).
+  Transportes: `serve(transport="stdio"|"http"|"sse")` (`http` =
+  streamable-http, endpoint `/mcp`; `sse` endpoint `/sse`).
+- `src/minics/autoconfig.py`: `autoconfig(apply=False, command=None, home=None,
+  env=None, cwd=None)` → `AutoconfigChange(target, path, format, action,
+  entry, detail)` con acciones `create`/`update`/`noop`/`skip`. Objetivos
+  reconocidos y documentados (tabla en `docs/mcp.md`): `hermes`
+  (`~/.hermes/config.yaml`, `HERMES_HOME`; YAML `mcp_servers.minics` editado
+  preservando texto/comentarios), `codex` (`~/.codex/config.toml`, `CODEX_HOME`;
+  TOML `[mcp_servers.minics]`), `claude` (`~/.claude.json` o
+  `~/.claude/settings.json`; JSON `mcpServers.minics`), `opencode`
+  (`~/.config/opencode/opencode.json`; JSON `mcp.minics` local),
+  `openclaw` (`~/.openclaw/mcp.json`, `OPENCLAW_HOME`; JSON `mcpServers`),
+  `agents-global` (`~/.agents/mcp.json`), `project-mcp` (`<cwd>/.mcp.json`),
+  `project-agents` (`<cwd>/.agents/mcp.json`). Dry-run por defecto
+  (`--apply` escribe; `--dry-run` gana), resolución de comando
+  (`bin/minics` junto al intérprete → `minics` en PATH → `python -m minics`),
+  escritura atómica preservando permisos, y **validación round-trip** antes de
+  escribir: re-parsea JSON/TOML/YAML y compara todo excepto
+  `mcp_servers.minics`; formas inválidas o inesperadas → `skip` sin tocar el
+  archivo. Solo añade/actualiza la entry `minics`.
+- `src/minics/cli.py`: `cmd_mcp` + subcomando
+  `minics mcp [--transport stdio|http|sse] [--host] [--port 8767]
+  [--autoconfig] [--apply] [--dry-run] [--json]`; en stdio no imprime nada por
+  stdout (solo JSON-RPC); `--autoconfig --json` emite una línea JSON.
+- `pyproject.toml` extra `mcp`; `.github/workflows/tests.yml` instala
+  `.[dev,mcp]`.
+- Skill nueva `minics-mcp` (13ª skill bundled, frontmatter válido y comandos
+  verificados por la suite de auditoría), actualizadas `minics` (sub-skill
+  table, quick CLI ref, "Beyond the studio") y `minics-skills`; `.agents/skills`
+  resincronizado (`minics skills install --force`); `EXPECTED_SKILLS` de la
+  auditoría actualizado a 13.
+- Docs: `docs/mcp.md` (herramientas + args/returns, transportes/endpoints,
+  formatos de autoconfig + garantías de seguridad, ejemplos por agente, cliente
+  Python MCP, tests y troubleshooting) + página añadida a `tools/build_docs.py`.
+
+**Evidencia medida:**
+- Handshake MCP real contra el proceso `minics --home <home> mcp`:
+  - **stdio** (`tests/mcp_test_client.py`): `initialize` (server_info
+    `"minics"`), `list_tools` (10 tools con description + input schema),
+    `call_tool("retrieve")` → chunks con `document_title` del corpus,
+    `context_text` no vacío, `diagnostics.channels` con `vector` **y** `graph`
+    (vector_hits ≥ 1, graph_hits ≥ 1); `documents_list` (2 docs),
+    `datasets_create`/`datasets_list`, `eval_run` → `recall_at_k = 1.0`
+    (`k=3`), `proxy_chat_completions` → `grounding.applied=true` con fuentes,
+    `skills_list` → 13 skills; `documents_import` + `documents_index` (nuevo
+    doc importado, 1 chunk, grafo) y `entries_list`.
+  - **streamable HTTP** (`--transport http`): handshake + `list_tools` +
+    `call_tool("retrieve")` con chunks en `http://127.0.0.1:<port>/mcp`.
+  - **SSE** (`--transport sse`): handshake + `list_tools` en `/sse`.
+- Autoconfig en sandbox aislado (`HOME`/`XDG_CONFIG_HOME` redirigidos, 8
+  objetivos detectados: hermes, codex, claude, opencode, openclaw,
+  agents-global, project-mcp, project-agents):
+  - dry-run: snapshot de archivos byte-idéntico antes/después; plan con
+    `create`/`update`;
+  - `--apply`: `mcp_servers.minics` / `[mcp_servers.minics]` / `mcpServers` /
+    `mcp` (OpenCode local) escritos con `command=<exe>`, `args=["mcp", "--home",
+    <store>]`; otros servidores (`social-tyness`, `node_repl`, `other`,
+    `other-claw`), claves (`model`, `theme`, `$schema`, `tts`) y comentarios de
+    Hermes preservados; YAML/TOML/JSON re-parseados válidos;
+  - re-ejecución `--apply`: **todo `noop`, archivos byte-idénticos**;
+  - entry obsoleta (`command: "/old/minics"`) → `update` corrige solo `minics`;
+  - `mcp_servers: broken-string` en Hermes y `.mcp.json` con JSON inválido →
+    `skip` con motivo, archivos intactos, resto de objetivos configurados;
+  - directorios `~/.hermes` / `~/.codex` sin config → `create` de
+    `config.yaml` / `config.toml` con solo la entry `minics`; sin entorno
+    detectado no se inventan configs (`~/.claude.json`, `.openclaw`,
+    `.mcp.json` ausentes);
+  - CLI: `minics --home <h> mcp --autoconfig` (dry-run por defecto, sin
+    escrituras), `--apply`, `--apply --json` (JSON de una línea parseable,
+    segunda pasada toda `noop`), `--apply --dry-run` → dry-run gana.
+- Nota de honestidad: durante una comprobación manual del CLI se ejecutó
+  `--apply` con el `HERMES_HOME` real exportado en el entorno del agente y se
+  añadió la entry `minics` a `~/.hermes/config.yaml`; se revirtió de inmediato
+  (eliminadas exactamente las 3 líneas insertadas, YAML validado, resto del
+  archivo intacto). Los tests usan `clean_env` que elimina `HERMES_*`/`CODEX_*`/
+  `OPENCLAW_*` para no tocar configs reales.
+- Suite completa: **163 passed, 2 skipped** en 46.69 s; `tools/check_compat.py`
+  OK (16 módulos, 0 breaking, 8 adiciones — M2 solo añade módulos y
+  subcomando).

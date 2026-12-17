@@ -28,6 +28,7 @@ EXPECTED_SKILLS = {
     "minics-datasets",
     "minics-documents",
     "minics-export",
+    "minics-mcp",
     "minics-proxy",
     "minics-python",
     "minics-retrieval",
@@ -106,7 +107,7 @@ def _cli_parser_options():
     for name, subparser in sub.choices.items():
         flags = {option for action in subparser._actions for option in action.option_strings}
         commands[name] = flags | global_flags
-    return set(commands), commands
+    return set(commands), commands, global_flags
 
 
 def _command_lines(body: str) -> list[tuple[int, str]]:
@@ -140,7 +141,7 @@ def _command_lines(body: str) -> list[tuple[int, str]]:
 
 
 def test_skill_cli_commands_and_flags_exist_in_cli():
-    commands, flags = _cli_parser_options()
+    commands, flags, global_flags = _cli_parser_options()
     problems: list[str] = []
     checked = 0
     for name, (_path, body, _text, _frontmatter) in _skill_files().items():
@@ -155,7 +156,7 @@ def test_skill_cli_commands_and_flags_exist_in_cli():
             # skip global flags before the subcommand (e.g. --home PATH)
             while index < len(tokens) and tokens[index].startswith("-"):
                 flag = tokens[index]
-                if flag not in flags:
+                if flag not in global_flags:
                     problems.append(f"{name}:{line_number}: unknown global flag {flag}")
                 index += 2 if flag == "--home" else 1
             if index >= len(tokens):

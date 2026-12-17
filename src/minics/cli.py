@@ -517,6 +517,52 @@ def cmd_proxy(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Run the MiniCS MCP server (stdio/http/sse) or autoconfigure agent clients."""
+    if getattr(args, "autoconfig", False):
+        from minics.autoconfig import autoconfig, resolve_minics_command
+
+        apply = bool(getattr(args, "apply", False)) and not bool(
+            getattr(args, "dry_run", False)
+        )
+        changes = autoconfig(apply=apply, home=getattr(args, "home", None))
+        payload = {
+            "applied": apply,
+            "dry_run": not apply,
+            "command": resolve_minics_command(),
+            "changes": [change.to_dict() for change in changes],
+        }
+        if getattr(args, "json", False):
+            print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+            return 0
+        mode = "APPLIED" if apply else "DRY-RUN (no files written; pass --apply to write)"
+        print(f"MiniCS MCP autoconfig — {mode}")
+        if not changes:
+            print("  No agent MCP environments detected.")
+            return 0
+        for change in changes:
+            line = f"  [{change.action:<6}] {change.target:<15} {change.path}"
+            if change.detail:
+                line += f"  ({change.detail})"
+            print(line)
+        if not apply:
+            print("\nRe-run with --apply to write these changes.")
+        return 0
+    from minics.mcp_server import McpUnavailableError, serve
+
+    try:
+        serve(
+            home=getattr(args, "home", None),
+            transport=args.transport,
+            host=args.host,
+            port=args.port,
+        )
+    except McpUnavailableError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_reindex(args: argparse.Namespace) -> int:
     """Re-index every document for the vector store and graph."""
     ctx = _ctx(args)
@@ -641,6 +687,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--host", default="127.0.0.1")
     sp.add_argument("--port", type=int, default=8766)
     sp.add_argument("--log-level", default="info")
+
+    sp = add(
+        "mcp",
+        cmd_mcp,
+        "Run the MiniCS MCP server (stdio/http/sse) or autoconfigure agent clients.",
+    )
+    sp.add_argument("--transport", choices=["stdio", "http", "sse"], default="stdio")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8767)
+    sp.add_argument(
+        "--autoconfig",
+        action="store_true",
+        help="Detect agent MCP configs and add/update the minics server entry.",
+    )
+    sp.add_argument(
+        "--apply",
+        action="store_true",
+        help="Write autoconfig changes (default is a dry-run).",
+    )
+    sp.add_argument("--dry-run", action="store_true", help="Never write (overrides --apply).")
+    sp.add_argument("--json", action="store_true", help="Machine-readable autoconfig output.")
 
     sp = add("setup", cmd_setup, "Configure LLM and embedding endpoints.")
     sp.add_argument("--base-url")

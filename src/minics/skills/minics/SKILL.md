@@ -52,6 +52,7 @@ Load the specific sub-skill for the task at hand:
 | `minics-python` | Using MiniCS as a Python library (`minics.services.context.AppContext`). |
 | `minics-server` | Headless serving: `minics serve`, Docker/GHCR image, reverse proxies. |
 | `minics-proxy` | OpenAI-compatible grounding proxy: `minics proxy` exposes `/v1/chat/completions` (`rag` contract, strict/hybrid grounding, cache, auth). |
+| `minics-mcp` | MCP server (`minics mcp`: stdio/http/sse tools for retrieval, documents, datasets, proxy, eval, skills) + `--autoconfig` for agent clients. |
 
 ## Quick CLI reference
 
@@ -68,6 +69,7 @@ minics entries [--dataset ID]    list entries
 minics export <collection>       export a collection (-o file --format jsonl)
 minics serve / minics app        browser server / desktop shell
 minics proxy                     OpenAI-compatible grounding proxy (FastAPI)
+minics mcp [--autoconfig]        MCP server (stdio/http/sse) or autoconfigure agent clients
 minics skills install            install the MiniCS agent skillset (.agents/skills)
 minics info                      show resolved paths and state
 ```
@@ -84,6 +86,10 @@ minics info                      show resolved paths and state
   contract, cloud LLM by env, strict/hybrid grounding and parsed sources.
 - **Public API + semver**: `minics.rag`, `minics.eval`, `minics.proxy` (plus
   `minics.otel`, `minics.cache`); `docs/public-api.md`.
+- **MCP server**: `minics mcp` exposes retrieval, documents, datasets, proxy
+  completions, eval and skills as MCP tools (optional extra
+  `minichat-studio[mcp]`); `minics mcp --autoconfig --apply` wires MiniCS into
+  detected agent configs — `docs/mcp.md`.
 
 ## Where data lives
 

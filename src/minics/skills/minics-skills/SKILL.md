@@ -66,6 +66,7 @@ Each skill is a directory with a `SKILL.md` (YAML frontmatter: `name` +
 - `minics-python` — library usage via `AppContext`, `minics.eval`, `minics.cache`, `minics.otel`
 - `minics-server` — headless serving and Docker
 - `minics-proxy` — OpenAI-compatible grounding proxy (`minics proxy`: `rag` contract, strict/hybrid, cache, auth)
+- `minics-mcp` — MCP server tools (`minics mcp`) and agent autoconfiguration
 - `minics-skills` — this installer skill (validation rules, Pi trust, targets)
 
 ## Notes

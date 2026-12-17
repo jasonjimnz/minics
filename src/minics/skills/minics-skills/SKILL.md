@@ -40,6 +40,16 @@ the project directory has been approved.
   approval.
 - After (re)installing, restart Pi or run `/reload` to pick up the skills.
 
+## Validation
+
+Every bundled skill is validated before it is copied (and after writing):
+strict YAML frontmatter, `name` = directory (lowercase letters/digits/single
+hyphens, ≤64 chars), `description` present with the `"Use when …"` trigger
+(≤1024 chars — the Agent Skills spec limit enforced by Pi/OpenCode/Codex), and
+a non-empty body with an H1 heading. A malformed bundled skill aborts the
+install without writing anything; re-running the installer is idempotent
+(existing skills are skipped unless `--force`).
+
 ## What gets installed
 
 Each skill is a directory with a `SKILL.md` (YAML frontmatter: `name` +
@@ -50,12 +60,13 @@ Each skill is a directory with a `SKILL.md` (YAML frontmatter: `name` +
 - `minics-documents` — document import and `minics scan` bulk ingestion
 - `minics-datasets` — datasets and ChatML entries
 - `minics-authoring` — LLM-assisted enhance/tags/evaluate/generate
-- `minics-retrieval` — hybrid RAG + graph retrieval
+- `minics-retrieval` — hybrid RAG + graph retrieval, hierarchical/contextual/incremental indexing, eval, tracing
 - `minics-chat` — grounded chat with citations
 - `minics-export` — collections and export formats
-- `minics-python` — library usage via `AppContext`
+- `minics-python` — library usage via `AppContext`, `minics.eval`, `minics.cache`, `minics.otel`
 - `minics-server` — headless serving and Docker
-- `minics-proxy` — OpenAI-compatible RAG proxy server (`minics proxy`)
+- `minics-proxy` — OpenAI-compatible grounding proxy (`minics proxy`: `rag` contract, strict/hybrid, cache, auth)
+- `minics-skills` — this installer skill (validation rules, Pi trust, targets)
 
 ## Notes
 

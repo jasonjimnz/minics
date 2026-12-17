@@ -19,6 +19,22 @@ from pathlib import Path
 #: Fallback list of bundled skill directory names, used for ordering.
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
+#: Agent Skills specification limits enforced by Pi/OpenCode/Codex.
+NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+MAX_NAME_LENGTH = 64
+MAX_DESCRIPTION_LENGTH = 1024
+ALLOWED_FRONTMATTER_KEYS = frozenset(
+    {
+        "name",
+        "description",
+        "license",
+        "compatibility",
+        "metadata",
+        "allowed-tools",
+        "disable-model-invocation",
+    }
+)
+
 
 @dataclass(frozen=True)
 class BundledSkill:
@@ -54,9 +70,7 @@ def bundled_skills() -> list[BundledSkill]:
         description_quoted = False
         if match:
             for line in match.group(1).splitlines():
-                if line.startswith("name:"):
-                    name = line.split(":", 1)[1].strip().strip("\"'")
-                elif line.startswith("description:"):
+                if line.startswith("description:"):
                     raw = line.split(":", 1)[1].strip()
                     description_quoted = len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'"
                     description = raw.strip("\"'")
@@ -83,6 +97,107 @@ def description_yaml_issue(skill: BundledSkill) -> str | None:
     if ": " in skill.description or skill.description.rstrip().endswith(":"):
         return 'unquoted description contains ": " — wrap the value in double quotes'
     return None
+
+
+def skill_frontmatter(skill: BundledSkill) -> dict | None:
+    """Parse the skill's YAML frontmatter strictly (``None`` when malformed)."""
+    skill_md = skill.source / "SKILL.md"
+    if not skill_md.is_file():
+        return None
+    match = FRONTMATTER_RE.match(skill_md.read_text(encoding="utf-8"))
+    if not match:
+        return None
+    try:
+        import yaml
+    except ImportError:  # pragma: no cover - PyYAML is a transitive dependency
+        return None
+    try:
+        data = yaml.safe_load(match.group(1))
+    except Exception:  # noqa: BLE001 - malformed YAML is reported as invalid
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def validate_skill(skill: BundledSkill) -> list[str]:
+    """Return the list of problems that would make a skill invalid for agents."""
+    issues: list[str] = []
+    skill_md = skill.source / "SKILL.md"
+    if not skill_md.is_file():
+        return [f"missing SKILL.md in {skill.source.name}"]
+    text = skill_md.read_text(encoding="utf-8")
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        return ["missing or malformed YAML frontmatter (--- ... ---)"]
+    try:
+        import yaml
+    except ImportError:  # pragma: no cover - PyYAML is a transitive dependency
+        yaml = None  # type: ignore[assignment]
+    if yaml is not None:
+        try:
+            frontmatter = yaml.safe_load(match.group(1))
+        except Exception as exc:  # noqa: BLE001 - strict YAML validation
+            return [f"frontmatter is not valid YAML: {exc}"]
+        if not isinstance(frontmatter, dict):
+            return ["frontmatter is not a YAML mapping"]
+    else:  # pragma: no cover - fallback without PyYAML
+        frontmatter = {}
+        for line in match.group(1).splitlines():
+            if ":" in line and not line.startswith(" "):
+                key, value = line.split(":", 1)
+                frontmatter[key.strip()] = value.strip().strip("\"'")
+
+    unknown = sorted(set(frontmatter) - ALLOWED_FRONTMATTER_KEYS)
+    if unknown:
+        issues.append(f"unknown frontmatter keys: {', '.join(unknown)}")
+
+    declared_name = frontmatter.get("name")
+    if not isinstance(declared_name, str) or not declared_name.strip():
+        issues.append("frontmatter is missing 'name'")
+    else:
+        if declared_name != skill.source.name:
+            issues.append(
+                f"name {declared_name!r} does not match the skill directory "
+                f"{skill.source.name!r}"
+            )
+        if not NAME_RE.match(declared_name):
+            issues.append("name must be lowercase letters, digits and single hyphens")
+        if len(declared_name) > MAX_NAME_LENGTH:
+            issues.append(f"name exceeds {MAX_NAME_LENGTH} characters")
+
+    description = frontmatter.get("description")
+    if not isinstance(description, str) or not description.strip():
+        issues.append("frontmatter is missing 'description'")
+    else:
+        if len(description) > MAX_DESCRIPTION_LENGTH:
+            issues.append(
+                f"description is {len(description)} chars (max {MAX_DESCRIPTION_LENGTH})"
+            )
+        if "Use when" not in description:
+            issues.append("description must include the trigger phrase 'Use when …'")
+        if description != description.strip():
+            issues.append("description has leading/trailing whitespace")
+        yaml_issue = description_yaml_issue(
+            BundledSkill(
+                name=str(declared_name or skill.name),
+                description=description,
+                source=skill.source,
+                description_quoted=(
+                    "description:" in match.group(1)
+                    and bool(
+                        re.search(r"^description:\s*[\"']", match.group(1), flags=re.MULTILINE)
+                    )
+                ),
+            )
+        )
+        if yaml_issue:
+            issues.append(yaml_issue)
+
+    body = text[match.end() :].strip()
+    if not body:
+        issues.append("empty skill body")
+    elif not re.search(r"^# \S", body, flags=re.MULTILINE):
+        issues.append("skill body needs an H1 heading")
+    return issues
 
 
 def default_target(global_install: bool) -> Path:
@@ -171,9 +286,23 @@ def install_skills(
     already exists and ``force`` is false, or when it is not in ``names``.
     """
     wanted = {n.strip() for n in (names or []) if n and n.strip()}
+    bundled = bundled_skills()
+    unknown = wanted - {s.name for s in bundled}
+    if unknown:
+        raise KeyError(f"Unknown skill(s): {', '.join(sorted(unknown))}")
+    # Validate every skill that would be installed BEFORE writing anything, so
+    # a malformed bundled skill can never reach an agent's skills directory.
+    for skill in bundled:
+        if wanted and skill.name not in wanted:
+            continue
+        issues = validate_skill(skill)
+        if issues:
+            raise ValueError(
+                f"Invalid bundled skill '{skill.name}': {'; '.join(issues)}"
+            )
     installed: list[str] = []
     skipped: list[str] = []
-    for skill in bundled_skills():
+    for skill in bundled:
         if wanted and skill.name not in wanted:
             skipped.append(skill.name)
             continue
@@ -185,8 +314,18 @@ def install_skills(
             if destination.exists():
                 shutil.rmtree(destination)
             shutil.copytree(skill.source, destination)
+            installed_skill = BundledSkill(
+                name=skill.name,
+                description=skill.description,
+                source=destination,
+                description_quoted=skill.description_quoted,
+            )
+            written_issues = validate_skill(installed_skill)
+            if written_issues:
+                shutil.rmtree(destination, ignore_errors=True)
+                raise ValueError(
+                    f"Installed skill '{skill.name}' failed validation: "
+                    f"{'; '.join(written_issues)}"
+                )
         installed.append(skill.name)
-    unknown = wanted - {s.name for s in bundled_skills()}
-    if unknown:
-        raise KeyError(f"Unknown skill(s): {', '.join(sorted(unknown))}")
     return installed, skipped

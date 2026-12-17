@@ -12,15 +12,16 @@ a ChatML conversation: `system`, `user` and `assistant` messages.
 
 ```bash
 minics datasets                          # list (with stats)
-minics datasets --create "Support QA" --description "Ticket answers" 
+minics datasets --create "Support QA" --description "Ticket answers"
 minics entries                           # list entries
 minics entries --dataset 1 --status approved --search "RRF" --limit 20
+minics entries --status in_review        # review queue
 ```
 
 ## Entry lifecycle
 
 ```
-draft ──► review ──► approved
+draft ──► in_review ──► approved
 ```
 
 - Entries start as **draft**; promote through review to approved.
@@ -52,4 +53,5 @@ draft ──► review ──► approved
 - Import knowledge first (`minics scan ./docs`), *then* generate entries —
   grounded drafts cite real chunks instead of hallucinating.
 - Keep entries approved-only in export collections (`--approved`).
-- Use `minics entries --status review` as a review queue.
+- Use `minics entries --status in_review` as a review queue (statuses:
+  `draft`, `in_review`, `approved`, `rejected`).

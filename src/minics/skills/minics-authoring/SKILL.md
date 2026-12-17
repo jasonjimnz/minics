@@ -14,10 +14,10 @@ in the entry editor; programmatically they live in
 
 | Helper | What it does |
 | --- | --- |
-| **Enhance assistant** | Rewrites the assistant reply for accuracy, completeness and tone — grounded in retrieved context when available. |
-| **Suggest tags** | Proposes topical tags from the entry content. |
-| **Evaluate** | Scores the entry against **6 quality dimensions** (accuracy, completeness, clarity, grounding, format, safety) with per-dimension feedback. |
-| **Generate grounded** | Drafts a whole new entry (system/user/assistant) from a topic, using your indexed documents as context, with `[n]` citations to the chunks used. |
+| **Enhance assistant** | `enhance_entry_fields()` rewrites the assistant reply (or any field) for accuracy, completeness and tone — grounded in retrieved context when `use_grounding=True`. |
+| **Suggest tags** | `suggest_tags()` proposes topical tags from the entry content. |
+| **Evaluate** | `evaluate_entry()` scores the entry against **6 quality dimensions** — `clarity`, `correctness`, `completeness`, `instruction_following`, `format`, `safety` — with per-dimension feedback, strengths, issues and suggestions. |
+| **Generate grounded** | `generate_entry()` drafts a whole new entry (system/user/assistant) from a topic, using your indexed documents as context (`use_grounding=True` by default). |
 
 ## Programmatic use
 
@@ -27,10 +27,14 @@ from minics.services.context import get_context
 ctx = get_context()
 entry = ctx.entries.get(42)
 
-ctx.authoring.enhance(entry.id)          # improve the assistant reply
-ctx.authoring.suggest_tags(entry.id)     # propose tags
-report = ctx.authoring.evaluate(entry.id)  # 6-dimension quality report
-draft = ctx.authoring.generate(topic="RRF vs plain reranking", dataset_id=1)
+ctx.authoring.enhance_entry_fields(entry.id)   # suggestion (add persist=True to write it)
+ctx.authoring.suggest_tags(entry.id)           # propose tags
+report = ctx.authoring.evaluate_entry(entry.id)  # 6-dimension quality report
+draft = ctx.authoring.generate_entry(topic="RRF vs plain reranking", dataset=1)
+
+# Extra helpers: clean a document with the LLM, enrich the graph from chunks.
+ctx.authoring.clean_document(doc.id)
+ctx.authoring.enrich_graph(doc.id)
 ```
 
 (See the `minics-python` sub-skill for context setup and the exact signatures.)

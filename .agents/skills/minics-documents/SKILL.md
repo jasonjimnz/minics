@@ -1,12 +1,14 @@
 ---
 name: minics-documents
-description: Import and bulk-ingest documents into MiniCS — `minics scan` for whole directories, single-file imports, supported formats (PDF, TXT, Markdown, DOCX, LaTeX), indexing into ChromaDB vectors and the Ladybug graph, and full reindexing. Use when adding knowledge/source files to a MiniCS store or fixing index problems.
+description: "Import and bulk-ingest documents into MiniCS — `minics scan` for whole directories, single-file imports, supported formats (PDF, TXT, Markdown, DOCX, LaTeX), hierarchical chunking into vector + graph indexes (ChromaDB/SQLite/Qdrant/pgvector), incremental reindexing and contextual chunking. Use when adding knowledge/source files to a MiniCS store or fixing index problems."
 ---
 
 # MiniCS documents
 
 Every imported file is converted to **clean markdown** — that markdown is what
-gets chunked, embedded into ChromaDB, and mined for graph entities. Originals
+gets chunked (structure-aware: document → section → precept/chunk), embedded
+into the configured vector store (ChromaDB by default; SQLite, Qdrant or
+pgvector via `vector_store.backend`) and mined for graph entities. Originals
 are kept untouched in `~/.minics/documents/originals/`.
 
 ## Supported formats
@@ -37,22 +39,46 @@ table is printed at the end.
 ## Single files
 
 ```bash
-minics documents --import paper.pdf handbook.md --index
+minics documents --import paper.pdf handbook.md   # import + index (default)
+minics documents --import notes.md --no-index     # import only (index later)
+minics documents --index-ref 3                    # index one existing document
 minics documents                      # list documents
 minics documents --search "fusion"    # search titles/sources
 ```
 
-`--index` indexes after import (vector + graph). Without it the document sits
-unindexed until `minics reindex`.
+Imports are indexed (vector + graph) **by default**; pass `--no-index` to import
+only and index later with `minics reindex`, or `--index-ref <id|public_id>` for
+a single document.
 
 ## Indexing
 
 ```bash
-minics reindex                        # rebuild vector index + graph for ALL documents
+minics reindex                        # full rebuild (vector + graph) for ALL documents
+minics reindex --incremental          # only re-embed documents/units whose hash changed
 ```
 
-Chunking follows the markdown structure (headings), using the configured
-`chunk_size` / `chunk_overlap` from the retrieval settings.
+Chunking is **hierarchical** (default): document → section (markdown headings)
+→ precept/chunk. Legal precepts (`Artículo 68`, `Art. 68`, `§ 3`) are
+first-class units (`unit="art. 68"`); the small unit is retrieved and expanded
+to its section parent with its route (`retrieval.parent_retrieval`, default on).
+Disable with `embedding.hierarchical_chunking=false` (flat chunking) for
+ablations; sizes come from `embedding.chunk_size` / `chunk_overlap`.
+
+**Incremental indexing** (`incremental_index()`, `minics reindex --incremental`)
+hashes each document (markdown + chunking config) and only embeds new/changed
+units, recycling stored vectors; unchanged documents cost nothing. Deleting a
+document clears its vectors, chunks and graph nodes.
+
+**Contextual chunking** (optional, Python API): prepend an identity phrase per
+unit before embedding (e.g. `Ley 58/2003 — Título II — art. 68`), batched and
+incremental into the same collection:
+
+```python
+ctx.indexer.contextualize_document(document.id, llm=llm_callable)  # llm optional
+```
+
+Vector store backends are configured in `vector_store` (`backend`: `chroma`
+default, `sqlite`, `qdrant`, `pgvector`); see `docs/migration-stores.md`.
 
 ## Troubleshooting
 
@@ -61,4 +87,4 @@ Chunking follows the markdown structure (headings), using the configured
 | "Unsupported file type" | Only the formats above are convertible. Pre-convert others to Markdown/PDF. |
 | Scan skipped a file as duplicate | Its SHA-256 already exists in the store — intended behaviour. |
 | Document indexed but search is empty | Embeddings endpoint down during indexing → run `minics reindex`. |
-| Graph empty | Graph needs a working chat LLM for entity extraction; check `minics setup --test`. |
+| Graph empty | Entity extraction is offline/statistical (bold markup, phrases, acronyms, terms) and runs with the indexer; rebuild with `minics reindex`. An LLM enrichment pass is optional (`ctx.authoring.enrich_graph`). |

@@ -595,3 +595,64 @@ embeddings BOW deterministas):**
     frozen_surface_match=True frozen_matches_tag=True`.
   - Workflow `Deploy docs to GitHub Pages` (run `49975663333`): verde (build +
     deploy del sitio con las páginas nuevas `observability` y `public-api`).
+
+---
+
+# Ciclo 0.9.0 — skills, MCP + autoconfig, docs completas, release PyPI
+
+Base: release 0.8.0 (`221f97e`, CI verde, GitHub + tag `v0.8.0`). Baseline de
+tests: **144 passed, 2 skipped**. Contrato: `BUILD_PLAN.md` (ciclo 0.9.0) +
+`DESIGN.md`; solo adiciones (superficie pública 0.8.0/0.7.0/0.6.0 intacta).
+
+## M1 — Revisión del generador de skills (12 skills bundled)
+
+**Gate:** tests de skills verdes + correcciones commiteadas + JOURNAL con la
+auditoría (hallazgos y fixes).
+
+**Tests rojos primero:** `tests/test_skills_audit.py` (6 tests) → rojo (4
+fallos: flag `--index` inexistente en `minics-documents`, métodos
+`ctx.authoring.enhance/evaluate/generate` inexistentes, `validate_skill`
+inexistente y el instalador no rechazaba una skill malformada).
+
+**Límites reales del formato (Agent Skills spec, Pi 1.10 `docs/skills.md`):**
+`name`: minúsculas/dígitos/guiones simples, **≤64 chars**, sin guion inicial/
+final/doble (Pi recomienda `name` == directorio); `description`: presente,
+**≤1024 chars** (no 60 — ese límite no existe en Pi/OpenCode/Codex), Pi no
+carga SKILL.md malformada o sin descripción; YAML estricto (un `: ` sin comillas
+en `description` rompe el parseo y la skill se descarta silenciosamente).
+Convención propia añadida: trigger `"Use when …"` en la descripción.
+
+**Hallazgos y fixes (auditoría de las 12 skills):**
+| Skill | Hallazgo | Fix |
+| --- | --- | --- |
+| `minics-documents` | `minics documents --import … --index` usaba un flag **inexistente** (`--import` indexa por defecto; flags reales `--no-index`, `--index-ref`); decía que el grafo "necesita un chat LLM"; chunking descrito solo como headings | Flags corregidos a los reales; grafo = extracción offline/estadística (enrich LLM opcional); documentados chunking jerárquico + parent retrieval, `--incremental`, contextual vía API, backends de vector store (`vector_store.backend`) |
+| `minics-datasets` | `minics entries --status review` (estado inexistente: es `in_review`); diagrama `review` | `in_review` + estados reales (`draft`, `in_review`, `approved`, `rejected`); espacio sobrante eliminado |
+| `minics-authoring` | Métodos **inexistentes** `ctx.authoring.enhance/evaluate/generate`; dimensiones inventadas (`accuracy`, `grounding`) | `enhance_entry_fields` (con `persist=True` para escribir), `suggest_tags`, `evaluate_entry`, `generate_entry(topic=…, dataset=…)`; dimensiones reales: `clarity`, `correctness`, `completeness`, `instruction_following`, `format`, `safety`; helpers `clean_document`/`enrich_graph` |
+| `minics-retrieval` | "Chroma collection" único; "graph retrieval necesita chat LLM"; sin 0.7/0.8 | Reescrita: backends Chroma/SQLite/Qdrant/pgvector, unidades jerárquicas + small-to-big (`parent_text`, `route`), `use_rerank`, `diagnostics.channels`, incremental/contextual, `minics.eval`, `minics.otel` (tabla de knobs actualizada) |
+| `minics-proxy` | Versión de ejemplo `0.5.0`; sin contrato `rag`/grounding/auth/env cloud/cache/tracing; decía "No authentication" | Reescrita para 0.9.0: bloque `rag` (`strict`/`hybrid`, bloques numerados, `grounding.sources`, streaming con grounding en primer chunk), LLM cloud por env (`LLM_BASE_URL/API_KEY/MODEL/ACCOUNT_ID/EXTRA_HEADERS`), `PROXY_API_KEY` Bearer opcional, cache semántica (`MINICS_CACHE_*`, `cached: true`), `minics.trace_id`, `/health` (cloud_llm/auth/cache), legacy `minics` intacto, ejemplos SDK con `extra_body` |
+| `minics-setup` | Sin `vector_store`/`cache`; troubleshooting solo Chroma | Añadidos bloques `vector_store` y `cache`, env vars (`LLM_*`, `PROXY_API_KEY`, `MINICS_CACHE_*`, `OTEL_*`/`PHOENIX_*`); troubleshooting de dimensión multi-backend |
+| `minics-server` | Tag GHCR de ejemplo obsoleto (`:0.5.1`); "endpoints solo en config, no env" | Tag `:0.9.0`; aclarado: studio por config, proxy/contextual por `LLM_*`, auth/cache/tracing por env; proxy en la misma imagen (`minics proxy --host 0.0.0.0`) |
+| `minics-python` | Sin superficie 0.7/0.8 | Añadidos `incremental_index`, `contextualize_document`, `diagnostics.channels`, `index_version`, tabla de authoring correcta, snippets de `minics.eval`, `minics.cache`, `minics.otel`, `minics.proxy`, `minics.rag`; store multi-backend |
+| `minics` (raíz) | Descripción/quick-ref sin 0.7/0.8; layout `vectordb/` solo Chroma | Descripción y sub-skill table actualizadas; `minics reindex --incremental`; sección "Beyond the studio" (eval, otel, cache, proxy, semver); layout con `vector_store`/`cache` y store multi-backend |
+| `minics-skills` | Sin reglas de validación ni límites | Sección "Validation" (YAML estricto, name=directorio ≤64, description ≤1024 con `"Use when …"`, H1), lista completa de skills, idempotencia y `--force` |
+| `minics-chat`, `minics-export` | Sin hallazgos (comandos/API reales) | Sin cambios |
+
+**`skills_install.py` (instalador/generador):**
+- `validate_skill(skill)` → lista de problemas: frontmatter YAML estricto
+  (PyYAML si está; fallback), claves permitidas, `name` == directorio + regex +
+  ≤64, `description` presente ≤1024 con `"Use when"`, whitespace, `: ` sin
+  comillas, cuerpo con H1; `bundled_skills()` mantiene `name` = directorio (ya
+  no renombra la skill si el frontmatter no coincide: lo reporta la validación).
+- `install_skills`: valida **todas** las skills a instalar antes de escribir
+  (si una es inválida → `ValueError` y no se escribe nada) y re-valida la copia
+  escrita en el destino (si falla, la elimina); idempotente (skip si existe,
+  `--force` reescribe); `--dry-run` no escribe; nombres desconocidos →
+  `KeyError`. `.agents/skills` del repo resincronizado con `--force`.
+
+**Evidencia medida:** `tests/test_skills_audit.py` (6 tests: frontmatter/límites
+reales de las 12, comandos+flags del CLI parseados contra argparse — ≥20 líneas
+`minics …` verificadas, referencias `docs/*.md` resueltas, llamadas Python
+`ctx.<servicio>.<método>` contra las clases reales, `.agents/skills` == bundle,
+instalación en destino válida/idempotente/dry-run/force) + `tests/
+test_skills_install.py` (3) verdes. Suite completa: **150 passed, 2 skipped**.
+Compat 0.8.0/0.7.0 intacta: `tools/check_compat.py` OK (0 breaking).

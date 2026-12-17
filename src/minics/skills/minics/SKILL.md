@@ -1,6 +1,6 @@
 ---
 name: minics
-description: "Use MiniCS (minichat-studio) — a local-first studio for building high quality LLM datasets with hybrid RAG + knowledge-graph grounding. Covers the full workflow: setup, document ingestion (`minics scan`), dataset authoring, retrieval, grounded chat, curation and export. Use when the user mentions MiniCS, minics CLI, ChatML datasets, grounding documents, or wants to build/tune a dataset from local files."
+description: "Use MiniCS (minichat-studio) — a local-first studio and RAG framework for building high quality LLM datasets with hybrid RAG + knowledge-graph grounding. Covers setup, document ingestion (`minics scan`), hierarchical/contextual/incremental indexing, retrieval, eval, OTel tracing, semantic cache, grounded chat, OpenAI-compatible grounding proxy, dataset authoring, curation and export. Use when the user mentions MiniCS, minics CLI, ChatML datasets, grounding documents, or wants to build/tune a dataset from local files."
 ---
 
 # MiniCS
@@ -22,7 +22,7 @@ vLLM, llama.cpp (`llama-server`), LM Studio, Ollama's OpenAI shim, gateways.
 | **Entry** | One ChatML conversation (system/user/assistant messages) with draft → review → approved workflow and automatic versioning on every message edit. |
 | **Document** | An imported source file (PDF, DOCX, TXT, Markdown, LaTeX) converted to clean markdown, chunked and indexed. |
 | **Collection** | Curated set of approved entries destined for export. |
-| **Grounding** | Hybrid retrieval = ChromaDB vectors + Ladybug graph topology, fused with Reciprocal Rank Fusion (RRF). |
+| **Grounding** | Hybrid retrieval = vector store (ChromaDB default; SQLite/Qdrant/pgvector) + Ladybug graph topology, fused with Reciprocal Rank Fusion (RRF), hierarchical precept units with section parents. |
 
 ## The standard workflow
 
@@ -51,7 +51,7 @@ Load the specific sub-skill for the task at hand:
 | `minics-export` | Collections and exporting to ChatML, JSONL, Alpaca, ShareGPT, Markdown. |
 | `minics-python` | Using MiniCS as a Python library (`minics.services.context.AppContext`). |
 | `minics-server` | Headless serving: `minics serve`, Docker/GHCR image, reverse proxies. |
-| `minics-proxy` | OpenAI-compatible RAG proxy: `minics proxy` exposes grounded `/v1/chat/completions`. |
+| `minics-proxy` | OpenAI-compatible grounding proxy: `minics proxy` exposes `/v1/chat/completions` (`rag` contract, strict/hybrid grounding, cache, auth). |
 
 ## Quick CLI reference
 
@@ -61,24 +61,37 @@ minics setup [--base-url ...]    configure LLM + embedding endpoints
 minics models                    list models from the endpoint
 minics scan <dir> [flags]        bulk-import all compatible documents in a tree
 minics documents [--import F]    import/list/index documents
-minics reindex                   rebuild vector index + graph
+minics reindex [--incremental]   rebuild vector index + graph (or delta only)
 minics search "query"            hybrid retrieval from the terminal
 minics datasets --create NAME    list/create datasets
 minics entries [--dataset ID]    list entries
 minics export <collection>       export a collection (-o file --format jsonl)
 minics serve / minics app        browser server / desktop shell
-minics proxy                     OpenAI-compatible RAG proxy (FastAPI)
+minics proxy                     OpenAI-compatible grounding proxy (FastAPI)
 minics skills install            install the MiniCS agent skillset (.agents/skills)
 minics info                      show resolved paths and state
 ```
+
+## Beyond the studio
+
+- **Eval harness** (`minics.eval`): golden spans → span Recall@k/Precision@k,
+  valid citations, honesty, latencies, JSON reports, baselines + regression gate.
+- **Observability** (`minics.otel`): opt-in OTel spans (retrieval channels,
+  fusion, rerank, generation) → OTLP/Phoenix; off by default, zero OTel import.
+- **Semantic cache** (`minics.cache`): proxy response cache keyed by query +
+  collection + top_k + grounding + index version (TTL/LRU).
+- **Grounding proxy** (`minics.proxy`): OpenAI-compatible gateway with a `rag`
+  contract, cloud LLM by env, strict/hybrid grounding and parsed sources.
+- **Public API + semver**: `minics.rag`, `minics.eval`, `minics.proxy` (plus
+  `minics.otel`, `minics.cache`); `docs/public-api.md`.
 
 ## Where data lives
 
 ```
 ~/.minics/
-├── config.json        LLM / embedding / retrieval / app settings
-├── minics.sqlite3     datasets, entries, collections, documents, chats (WAL)
-├── vectordb/          ChromaDB persistent store (cosine)
+├── config.json        LLM / embedding / retrieval / vector_store / cache / app settings
+├── minics.sqlite3     datasets, entries, collections, documents, chunks, chats (WAL)
+├── vectordb/          vector store (ChromaDB default, or SQLite/Qdrant/pgvector)
 ├── graphdb/           Ladybug graph database
 ├── documents/
 │   ├── originals/     untouched uploads (provenance)

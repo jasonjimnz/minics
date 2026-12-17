@@ -75,12 +75,26 @@ minics config --set '{"llm": {"temperature": 0.2}}'
 minics config                          # show current config
 ```
 
+Beyond `llm` / `embedding` / `retrieval` / `app`, the config carries:
+
+- `vector_store`: `backend` (`chroma` default, `sqlite`, `qdrant`,
+  `pgvector`), `collection`, `qdrant_url` / `qdrant_api_key`,
+  `pgvector_dsn` / `pgvector_table` (see `docs/migration-stores.md`).
+- `cache`: semantic proxy cache (`enabled=false`, `ttl_seconds=300`,
+  `max_entries=256`); env overrides `MINICS_CACHE_ENABLED`,
+  `MINICS_CACHE_TTL`, `MINICS_CACHE_MAX_ENTRIES`.
+
+Relevant env vars: `MINICS_HOME`, `LLM_BASE_URL` / `LLM_API_KEY` /
+`LLM_MODEL` (+ `LLM_ACCOUNT_ID`, `LLM_EXTRA_HEADERS`) for the proxy cloud LLM
+and contextual chunking, `PROXY_API_KEY` for proxy auth, and the `OTEL_*` /
+`PHOENIX_*` tracing variables (`docs/observability.md`).
+
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
 | Connection test fails | Hit `{base_url}/models` with curl; the base URL must include `/v1` for most servers. |
-| Embedding dimension errors | Chroma collections are created with the detected dimension — if you change embedding models, re-create the store or set `--embedding-dimension` explicitly and `minics reindex`. |
+| Embedding dimension errors | Vector collections are created with the detected dimension (Chroma default; SQLite/Qdrant/pgvector too) — if you change embedding models, re-create the store or set `--embedding-dimension` explicitly and `minics reindex`. |
 | Model list is empty | Some gateways don't implement `/v1/models`; type the model name manually in the wizard. |
 | Wrong home used | `MINICS_HOME` env var or `--home PATH` overrides `~/.minics`. |
 

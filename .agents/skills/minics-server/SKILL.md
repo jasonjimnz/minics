@@ -20,7 +20,7 @@ init step. `minics app` instead launches the PyWebView desktop shell.
 A prebuilt server image is published on GHCR for every release:
 
 ```bash
-docker pull ghcr.io/jasonjimnz/minics:latest      # or a version tag, e.g. :0.5.1
+docker pull ghcr.io/jasonjimnz/minics:latest      # or a version tag, e.g. :0.9.0
 docker run -d -p 8765:8765 -v minics-data:/data ghcr.io/jasonjimnz/minics:latest
 ```
 
@@ -45,5 +45,9 @@ Full REST reference: `docs/api.md` (HTTP API page of the documentation).
 - The UI consumes **Server-Sent Events** (`/api/events`) — disable buffering
   for the SSE route (nginx: `proxy_buffering off;`).
 - The server binds to loopback by default; only expose it on a trusted network.
-- The LLM/embedding endpoints MiniCS talks to are configured in the store's
-  config (`~/.minics/config.json` inside the container), not via env vars.
+- The studio's LLM/embedding endpoints are configured in the store's config
+  (`~/.minics/config.json` inside the container). The proxy/contextual layer
+  additionally honours `LLM_*` env vars (cloud LLM), `PROXY_API_KEY` (proxy
+  auth), `MINICS_CACHE_*` (semantic cache) and `OTEL_*`/`PHOENIX_*` (tracing).
+- The same image can run the OpenAI-compatible proxy:
+  `docker run … ghcr.io/jasonjimnz/minics:latest minics proxy --host 0.0.0.0`.

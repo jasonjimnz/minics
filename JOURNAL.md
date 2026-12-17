@@ -583,5 +583,15 @@ embeddings BOW deterministas):**
   `frozen_matches_tag=True`); `ruff check` limpio en `src`, `tests`,
   `tools/check_compat.py`, `tools/verify_otel_phoenix.py`.
 - Push a Gitea `origin main` (commits por fase) y a GitHub
-  `jasonjimnz/minics` (main + tag `v0.8.0`); workflows CI de GitHub
-  (`Tests & compatibility` y docs) verificados tras el push.
+  `jasonjimnz/minics` (main + tag anotado `v0.8.0`); `HEAD` local == GitHub
+  `main` == `v0.8.0^{}` (commit de release).
+- **CI en GitHub Actions (run `49975663276`, push a main): VERDE.**
+  - Workflow `Tests & compatibility` → verde en **1m20s** (Python 3.12.16):
+    `Install package (editable, dev extras)`, `Run pytest suite` (146 tests: 143
+    passed, 3 skipped en CI — qdrant/pgvector sin servicio y gate Phoenix sin
+    `PHOENIX_OTEL_AUTH`; el SDK OTel llega como dependencia de chromadb y los
+    tests in-mem corren) y `Compatibility check against previous minor (0.7.0)`:
+    `compat check OK: source=tag v0.7.0 modules=16 additions=8
+    frozen_surface_match=True frozen_matches_tag=True`.
+  - Workflow `Deploy docs to GitHub Pages` (run `49975663333`): verde (build +
+    deploy del sitio con las páginas nuevas `observability` y `public-api`).

@@ -323,3 +323,106 @@ consulta simple (medido).
   bge-m3 reales :7002, corpus 2 docs, modo strict): `grounding.applied=true`,
   3 fuentes (LGT art. 26), respuesta citando [1][2][3] solo con el contexto,
   total 2.9 s. Suite: 108 passed, 2 skipped.
+
+---
+
+# Ciclo 0.8.0 — observabilidad OTel, semver público + compat 0.7.0, cache semántica
+
+Base: release 0.7.0 (+ fix post-ciclo `6334014`). Baseline de tests: **108 passed,
+2 skipped**. Contrato del ciclo: `DESIGN.md` (sección «Ciclo siguiente: 0.8.0»)
++ `BUILD_PLAN.md` (ciclo 0.8.0). Reglas: solo adiciones (backward-compat
+estricto con 0.7.0), core sin dependencias nuevas obligatorias, suite verde por
+fase, Gitea por fase / GitHub solo en F3.
+
+## F0 — Observabilidad embebida (MEJORAS §7)
+
+**Gate:** una query completa (retrieval 2+ canales + fusión + rerank) muestra la
+jerarquía completa de spans en Phoenix — verificado vía API de trazas de
+Phoenix (`:6006`), no navegador. Test unitario con exporter in-mem (sin
+Phoenix).
+
+**Tests rojos primero:** `tests/test_observability.py` (9 tests) → rojo
+(`ModuleNotFoundError: minics.otel`, spans ausentes en retrieval/proxy, script
+de gate inexistente).
+
+**Implementación:**
+- `src/minics/otel/__init__.py` (stdlib-only; **sin imports OTel a nivel de
+  módulo**):
+  - env: `tracing_enabled()`, `otel_endpoint()`, `otel_service_name()`,
+    `otel_headers()` (`OTEL_EXPORTER_OTLP_HEADERS`,
+    `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, fallback lab `PHOENIX_OTEL_AUTH` →
+    header `authorization`), `otel_protocol()` (`grpc` default / `http`),
+    `otel_project_name()` (`PHOENIX_PROJECT_NAME`/`PHOENIX_PROJECT` → servicio),
+    kill switches `OTEL_SDK_DISABLED`, `OTEL_TRACES_EXPORTER=none`.
+  - `attach_tracing(service_name, endpoint, headers, exporter,
+    tracer_provider, processor, env)`: sin endpoint ni exporter/provider →
+    `None` **sin importar** `opentelemetry`; con env → exporter OTLP gRPC o
+    HTTP (`/v1/traces`) con `BatchSpanProcessor`; idempotente por firma
+    (protocolo, servicio, proyecto, endpoint, headers); recurso con
+    `service.name` + `openinference.project.name` (enrutado de proyectos
+    Phoenix 22); `detach_tracing()`, `force_flush()`.
+  - `span(name, attributes, parent=…)` context manager no-op si está off
+    (atributos escalares normalizados, excepciones registradas, status por
+    defecto), `set_attributes()`, `current_span()`, `current_trace_id()`,
+    `mark_error()` (status ERROR + `error=true` + `error.message`).
+- `rag/retriever.py`: spans `minics.retrieval.retrieve` →
+  `channel.vector` / `channel.graph` → `fusion` → `rerank`; attributes
+  mapeados de `result.diagnostics` y config (`retrieval.k`, `candidates`,
+  `rrf_k`, `weights.vector/graph`, `n_candidates.vector/graph`, `n_fused`,
+  `rerank.applied`, `rerank.reason`, `latency_ms`); canales con
+  `n_candidates`, `limit`, `allowed_documents`, `latency_ms`, `degraded`,
+  `reason`; rerank con `applied`, `reason`, `pool`, `pool_configured`, `top_k`,
+  `input_candidates`, `output_candidates`, `latency_ms`; fusión con `channels`,
+  `rrf_k`, `weights.*`, `input.*`, `output_candidates`, `latency_ms`.
+- `proxy/app.py`: `create_proxy_app()` llama `attach_tracing()` (no-op si off;
+  el proxy adjunta automáticamente con env). Spans
+  `minics.proxy.chat_completion` → `minics.proxy.retrieval` (envuelve retrieval;
+  diagnostics espejados) + `minics.proxy.generation` (no-streaming, streaming
+  con `parent=` explícito, TTFB/chunks; error marca status ERROR y mantiene
+  502); `minics.trace_id` añadido a `minics` solo si tracing activo. Camino
+  legacy `minics` instrumentado igual (contrato `"minics"`).
+- `tools/verify_otel_phoenix.py`: gate Phoenix self-contained (embeddings BOW
+  deterministas, store SQLite, mock rerank + mock LLM locales, proxy rag query,
+  flush OTLP, lectura de `GET /v1/projects/<project>/spans` con auth, asserts de
+  jerarquía y attributes); `--json` emite evidencia. Test opcional en
+  `tests/test_observability.py` (corre si hay Phoenix + auth; skip explícito en
+  CI).
+- `docs/observability.md` + página en `tools/build_docs.py`.
+
+**Evidencia medida:**
+- Off por defecto (subproceso con env `OTEL_*`/`PHOENIX_*` limpio): **0**
+  módulos `opentelemetry*` importados por `minics`, `minics.rag`, `minics.eval`,
+  `minics.otel`; `minics.proxy.app` añade **0** módulos OTel (FastAPI reciente
+  importa OTel por su cuenta; código MiniCS no); `attach_tracing()` → `None`;
+  overhead de `span()` no-op: **0.498 µs/span** (50 000 iteraciones).
+- Unit in-memory exporter: jerarquía padre-hijo verificada
+  (`retrieve`→`channel.vector`, `channel.graph`, `fusion`, `rerank`;
+  proxy→`retrieval`→`retrieve`→… y `generation`), attributes mapeados de
+  `diagnostics`, degradación de rerank (`rerank.reason` con error del endpoint)
+  y de vector (canal `degraded=true` con grafo respondiendo), generación
+  streaming/error.
+- **Gate Phoenix (:6006 API de trazas): PASSED** — proyecto
+  `minics-gate-1797480949-1708578`, traza
+  `951760e6ac30f769a749ba1b1d56b35a`, **11 spans**, round-trip export→API
+  **1 291.4 ms**. Jerarquía observada vía API:
+  `POST /v1/chat/completions` → `fastapi.endpoint` →
+  `minics.proxy.chat_completion` → {`minics.proxy.retrieval` →
+  `minics.retrieval.retrieve` → (`channel.vector`, `channel.graph`, `fusion`,
+  `rerank`), `minics.proxy.generation`}. Attributes observados:
+  `retrieval.k=4`, `retrieval.rerank.applied=true`, `retrieval.n_fused=3`,
+  `retrieval.latency_ms=23.248`, `channel.vector.n_candidates=3`,
+  `channel.graph.n_candidates=2`, `fusion.channels="vector,graph"`,
+  `fusion.rrf_k=60`, `fusion.weights.vector=1.0`, `fusion.weights.graph=1.0`,
+  `fusion.output_candidates=3`, `rerank.applied=true`, `rerank.pool=8`,
+  `grounding.applied=true`, `grounding.sources_count=1`,
+  `grounding.context_tokens=292`, `generation.status="ok"`,
+  `proxy.latency_ms=190.226`.
+- Nota de entorno: el OTLP gRPC :4317 de este Phoenix responde
+  `UNAUTHENTICATED` con el header disponible; el OTLP/HTTP de Phoenix en
+  `:6006/v1/traces` autentica con `PHOENIX_OTEL_AUTH` y enruta proyecto por
+  `openinference.project.name`. El módulo soporta ambos protocolos
+  (`OTEL_EXPORTER_OTLP_PROTOCOL`), documentado en `docs/observability.md`.
+  Para el gate se instaló en el venv el exporter opcional
+  `opentelemetry-exporter-otlp-proto-http` (dependencia **opcional**, no añadida
+  al core ni a `pyproject.toml`; `uv.lock` intacto).
+- Suite completa: **117 passed, 2 skipped** en 28.84 s.

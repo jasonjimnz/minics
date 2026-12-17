@@ -67,6 +67,8 @@ PAGES: list[tuple[str, str, str, str]] = [
     ("serving", "Serving with Flask", "minics serve, the app factory, reverse proxies and security notes.", "Running"),
     ("proxy", "Proxy API",
      "The OpenAI-compatible endpoint: grounding, the minics metadata block, payloads and clients.", "Running"),
+    ("observability", "Observability (OTel)",
+     "Opt-in OpenTelemetry tracing: span hierarchy, attributes, Phoenix export and verification.", "Running"),
     ("docker", "Docker", "Running MiniCS as a server container: build, volumes, operations.", "Running"),
     ("api", "HTTP API", "Every REST endpoint, the SSE stream, background jobs, error mapping.", "Reference"),
     ("frontend", "Frontend", "The no-build SPA: routing, SSE, theming, markdown renderer, graph canvas.", "Reference"),

@@ -35,6 +35,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from minics import __version__
 from minics.llm.client import LLMError, build_openai_client
 from minics.llm.env_client import build_env_llm_client, env_llm_settings
+from minics.otel import (
+    attach_tracing,
+    current_span,
+    current_trace_id,
+    mark_error,
+    set_attributes,
+    span,
+)
 from minics.proxy.grounding import (
     build_context_blocks,
     context_tokens,
@@ -73,8 +81,13 @@ def _proxy_api_key() -> str:
 
 
 def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
-    """Build the proxy FastAPI application."""
+    """Build the proxy FastAPI application.
+
+    OTel tracing is attached automatically when ``OTEL_EXPORTER_OTLP_ENDPOINT``
+    is configured (off by default — no import, no-op spans).
+    """
     ctx = ctx or get_context()
+    attach_tracing()
     app = FastAPI(
         title="MiniCS Proxy",
         version=__version__,
@@ -364,88 +377,247 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
         messages = [m.model_dump(exclude_none=True) for m in request.messages]
         query = _last_user_text(messages)
         model = request.model or ctx.config.llm.model or "minics"
+        with span(
+            "minics.proxy.chat_completion",
+            {
+                "proxy.contract": "minics",
+                "proxy.endpoint": "/v1/chat/completions",
+                "request.model": request.model or "",
+                "request.stream": bool(request.stream),
+                "retrieval.top_k": int(options.top_k or ctx.config.retrieval.top_k),
+            },
+        ) as root_span:
+            trace_id = current_trace_id()
+            with span(
+                "minics.proxy.retrieval",
+                {"retrieval.top_k": int(options.top_k or ctx.config.retrieval.top_k)},
+            ) as retrieval_span:
+                retrieval_started = time.perf_counter()
+                # 1-2. retrieval happens first, before anything is sent upstream.
+                result, _citations = _retrieve(query, options)
+                set_attributes(
+                    retrieval_span,
+                    _retrieval_span_attributes(result, retrieval_started),
+                )
+            metadata = _metadata(result, options, model)
+            if trace_id:
+                metadata["trace_id"] = trace_id
 
-        # 1-2. retrieval happens first, before anything is sent upstream.
-        result, _citations = _retrieve(query, options)
-        metadata = _metadata(result, options, model)
+            # 3. build the grounded prompt.
+            forwarded = _grounded_messages(messages, result, options)
 
-        # 3. build the grounded prompt.
-        forwarded = _grounded_messages(messages, result, options)
+            # 4. call the configured LLM endpoint (cloud env when configured).
+            try:
+                client, env_model = _rag_client(request)
+                model = env_model or model
+                metadata["model"] = model
+            except Exception as exc:  # noqa: BLE001
+                mark_error(root_span, str(exc), exc)
+                set_attributes(
+                    root_span,
+                    {
+                        "http.status_code": 502,
+                        "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                    },
+                )
+                return JSONResponse(
+                    status_code=502, content={"error": {"message": str(exc)}}
+                )
 
-        # 4. call the configured LLM endpoint (cloud env when configured).
-        try:
-            client, env_model = _rag_client(request)
-            model = env_model or model
-            metadata["model"] = model
-        except Exception as exc:  # noqa: BLE001
-            return JSONResponse(status_code=502, content={"error": {"message": str(exc)}})
-
-        try:
             if request.stream:
+                parent = current_span()
+                set_attributes(
+                    root_span,
+                    {
+                        "generation.model": model,
+                        "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                    },
+                )
                 return StreamingResponse(
                     _stream_response(
-                        client, request, forwarded, metadata, model, options
+                        client,
+                        request,
+                        forwarded,
+                        metadata,
+                        model,
+                        options,
+                        parent_span=parent,
                     ),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
             payload = _upstream_payload(request, options)
             payload["model"] = model
-            response = client.chat.completions.create(
-                **payload, messages=forwarded
-            )
-            # NOTE: messages intentionally passed after the payload so the
-            # grounded version always wins.
-        except LLMError as exc:
-            return JSONResponse(status_code=502, content={"error": {"message": str(exc)}})
-        except Exception as exc:  # noqa: BLE001 - surface upstream errors as OpenAI errors
-            return JSONResponse(
-                status_code=502,
-                content={"error": {"message": f"Upstream LLM request failed: {exc}"}},
-            )
+            with span(
+                "minics.proxy.generation",
+                {"generation.model": model, "generation.stream": False},
+            ) as generation_span:
+                generation_started = time.perf_counter()
+                try:
+                    response = client.chat.completions.create(
+                        **payload, messages=forwarded
+                    )
+                except LLMError as exc:
+                    set_attributes(
+                        generation_span,
+                        {
+                            "generation.status": "error",
+                            "generation.error": str(exc),
+                            "generation.latency_ms": round(
+                                (time.perf_counter() - generation_started) * 1000, 3
+                            ),
+                        },
+                    )
+                    mark_error(generation_span, str(exc), exc)
+                    mark_error(root_span, str(exc), exc)
+                    set_attributes(
+                        root_span,
+                        {
+                            "http.status_code": 502,
+                            "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                        },
+                    )
+                    return JSONResponse(
+                        status_code=502, content={"error": {"message": str(exc)}}
+                    )
+                except Exception as exc:  # noqa: BLE001 - surface upstream errors
+                    message = f"Upstream LLM request failed: {exc}"
+                    set_attributes(
+                        generation_span,
+                        {
+                            "generation.status": "error",
+                            "generation.error": message,
+                            "generation.latency_ms": round(
+                                (time.perf_counter() - generation_started) * 1000, 3
+                            ),
+                        },
+                    )
+                    mark_error(generation_span, message, exc)
+                    mark_error(root_span, message, exc)
+                    set_attributes(
+                        root_span,
+                        {
+                            "http.status_code": 502,
+                            "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                        },
+                    )
+                    return JSONResponse(
+                        status_code=502, content={"error": {"message": message}}
+                    )
+                set_attributes(
+                    generation_span,
+                    {
+                        "generation.status": "ok",
+                        "generation.latency_ms": round(
+                            (time.perf_counter() - generation_started) * 1000, 3
+                        ),
+                    },
+                )
 
-        body = response.model_dump(exclude_none=True)
-        metadata["latency_ms"] = int((time.time() - started) * 1000)
-        body["minics"] = metadata
-        candidates = []
-        context = ""
-        if result is not None and result.chunks:
-            context, candidates = build_context_blocks(
-                result.chunks, max_context_tokens=options.max_context_chars
+            body = response.model_dump(exclude_none=True)
+            metadata["latency_ms"] = int((time.time() - started) * 1000)
+            body["minics"] = metadata
+            candidates = []
+            context = ""
+            if result is not None and result.chunks:
+                context, candidates = build_context_blocks(
+                    result.chunks, max_context_tokens=options.max_context_chars
+                )
+            grounding = _context_grounding(candidates, context, "legacy", "no_context")
+            body["grounding"] = grounding
+            set_attributes(
+                root_span,
+                {
+                    "http.status_code": 200,
+                    "grounding.applied": bool(grounding["applied"]),
+                    "grounding.sources_count": len(grounding["sources"]),
+                    "grounding.context_tokens": int(grounding["context_tokens"]),
+                    "generation.model": model,
+                    "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                },
             )
-        body["grounding"] = _context_grounding(
-            candidates, context, "legacy", "no_context"
-        )
-        return JSONResponse(content=body)
+            return JSONResponse(content=body)
+
+    def _retrieval_span_attributes(result, started_at: float) -> dict[str, Any]:
+        diagnostics = getattr(result, "diagnostics", None) or {}
+        return {
+            "retrieval.latency_ms": round(
+                (time.perf_counter() - started_at) * 1000, 3
+            ),
+            "retrieval.n_fused": diagnostics.get("fused", 0),
+            "retrieval.n_candidates.vector": diagnostics.get("vector_hits", 0),
+            "retrieval.n_candidates.graph": diagnostics.get("graph_hits", 0),
+            "retrieval.channels": ",".join(sorted((diagnostics.get("channels") or {}).keys())),
+            "retrieval.rerank.applied": bool(diagnostics.get("rerank", False)),
+            "retrieval.rerank.reason": diagnostics.get("rerank_reason") or "",
+            "retrieval.reason": "" if result is not None else "no_result",
+        }
 
     def _rag_chat_completions(request: ChatCompletionRequest, rag: RagOptions):
         started = time.time()
         mode = rag.grounding
         messages = [m.model_dump(exclude_none=True) for m in request.messages]
         query = _last_user_text(messages)
+        resolved_collection = rag.collection or ctx.config.vector_store.collection
+        with span(
+            "minics.proxy.chat_completion",
+            {
+                "proxy.contract": "rag",
+                "proxy.endpoint": "/v1/chat/completions",
+                "request.model": request.model or "",
+                "request.stream": bool(request.stream),
+                "grounding.mode": mode,
+                "retrieval.collection": resolved_collection,
+                "retrieval.top_k": int(rag.top_k),
+            },
+        ) as root_span:
+            trace_id = current_trace_id()
+            # 1-2. retrieval first (never leaves the local network).
+            with span(
+                "minics.proxy.retrieval",
+                {
+                    "retrieval.top_k": int(rag.top_k),
+                    "retrieval.collection": resolved_collection,
+                },
+            ) as retrieval_span:
+                retrieval_started = time.perf_counter()
+                result, candidates, context, reason = _rag_retrieve(query, rag)
+                attributes = _retrieval_span_attributes(result, retrieval_started)
+                attributes["retrieval.n_candidates"] = len(candidates)
+                attributes["retrieval.reason"] = reason or ""
+                set_attributes(retrieval_span, attributes)
 
-        # 1-2. retrieval first (never leaves the local network).
-        result, candidates, context, reason = _rag_retrieve(query, rag)
-        options = MinicsOptions(
-            top_k=rag.top_k,
-            document_ids=rag.document_ids,
-            use_rag=True,
-            use_graph=True,
-            use_grounding=True,
-        )
+            options = MinicsOptions(
+                top_k=rag.top_k,
+                document_ids=rag.document_ids,
+                use_rag=True,
+                use_graph=True,
+                use_grounding=True,
+            )
 
-        # 3. numbered context blocks + grounding instructions.
-        system_prompt = _rag_system_prompt(mode, context)
-        forwarded = _prepend_system(messages, system_prompt)
+            # 3. numbered context blocks + grounding instructions.
+            system_prompt = _rag_system_prompt(mode, context)
+            forwarded = _prepend_system(messages, system_prompt)
 
-        # 4. cloud LLM client (env-configured) — the proxy is key custodian.
-        try:
-            client, model = _rag_client(request)
-        except Exception as exc:  # noqa: BLE001
-            return JSONResponse(status_code=502, content={"error": {"message": str(exc)}})
-        metadata = _metadata(result, options, model)
+            # 4. cloud LLM client (env-configured) — the proxy is key custodian.
+            try:
+                client, model = _rag_client(request)
+            except Exception as exc:  # noqa: BLE001
+                mark_error(root_span, str(exc), exc)
+                set_attributes(
+                    root_span,
+                    {
+                        "http.status_code": 502,
+                        "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                    },
+                )
+                return JSONResponse(
+                    status_code=502, content={"error": {"message": str(exc)}}
+                )
+            metadata = _metadata(result, options, model)
+            if trace_id:
+                metadata["trace_id"] = trace_id
 
-        try:
             if request.stream:
                 # Streaming: grounding is known before the first token.
                 grounding = _context_grounding(
@@ -453,47 +625,151 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
                 )
                 payload = _upstream_payload(request, options)
                 payload["model"] = model
+                parent = current_span()
+                set_attributes(
+                    root_span,
+                    {
+                        "generation.model": model,
+                        "grounding.applied": bool(grounding["applied"]),
+                        "grounding.sources_count": len(grounding["sources"]),
+                        "grounding.context_tokens": int(grounding["context_tokens"]),
+                        "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                    },
+                )
                 return StreamingResponse(
                     _rag_stream_response(
-                        client, payload, forwarded, grounding, metadata, model
+                        client,
+                        payload,
+                        forwarded,
+                        grounding,
+                        metadata,
+                        model,
+                        parent_span=parent,
                     ),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
+
             payload = _upstream_payload(request, options)
             payload["model"] = model
-            response = client.chat.completions.create(**payload, messages=forwarded)
-        except LLMError as exc:
-            return JSONResponse(status_code=502, content={"error": {"message": str(exc)}})
-        except Exception as exc:  # noqa: BLE001 - never invent an answer
-            return JSONResponse(
-                status_code=502,
-                content={"error": {"message": f"Upstream LLM request failed: {exc}"}},
-            )
+            with span(
+                "minics.proxy.generation",
+                {"generation.model": model, "generation.stream": False},
+            ) as generation_span:
+                generation_started = time.perf_counter()
+                try:
+                    response = client.chat.completions.create(
+                        **payload, messages=forwarded
+                    )
+                except LLMError as exc:
+                    set_attributes(
+                        generation_span,
+                        {
+                            "generation.status": "error",
+                            "generation.error": str(exc),
+                            "generation.latency_ms": round(
+                                (time.perf_counter() - generation_started) * 1000, 3
+                            ),
+                        },
+                    )
+                    mark_error(generation_span, str(exc), exc)
+                    mark_error(root_span, str(exc), exc)
+                    set_attributes(
+                        root_span,
+                        {
+                            "http.status_code": 502,
+                            "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                        },
+                    )
+                    return JSONResponse(
+                        status_code=502, content={"error": {"message": str(exc)}}
+                    )
+                except Exception as exc:  # noqa: BLE001 - never invent an answer
+                    message = f"Upstream LLM request failed: {exc}"
+                    set_attributes(
+                        generation_span,
+                        {
+                            "generation.status": "error",
+                            "generation.error": message,
+                            "generation.latency_ms": round(
+                                (time.perf_counter() - generation_started) * 1000, 3
+                            ),
+                        },
+                    )
+                    mark_error(generation_span, message, exc)
+                    mark_error(root_span, message, exc)
+                    set_attributes(
+                        root_span,
+                        {
+                            "http.status_code": 502,
+                            "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                        },
+                    )
+                    return JSONResponse(
+                        status_code=502, content={"error": {"message": message}}
+                    )
+                set_attributes(
+                    generation_span,
+                    {
+                        "generation.status": "ok",
+                        "generation.latency_ms": round(
+                            (time.perf_counter() - generation_started) * 1000, 3
+                        ),
+                    },
+                )
 
-        body = response.model_dump(exclude_none=True)
-        choices = body.get("choices") or []
-        answer = ""
-        if choices:
-            answer = str(((choices[0] or {}).get("message") or {}).get("content") or "")
-        body["grounding"] = _answer_grounding(
-            answer, candidates, context, mode, reason
-        )
-        metadata["latency_ms"] = int((time.time() - started) * 1000)
-        body["minics"] = metadata
-        return JSONResponse(content=body)
+            body = response.model_dump(exclude_none=True)
+            choices = body.get("choices") or []
+            answer = ""
+            if choices:
+                answer = str(((choices[0] or {}).get("message") or {}).get("content") or "")
+            grounding = _answer_grounding(answer, candidates, context, mode, reason)
+            body["grounding"] = grounding
+            metadata["latency_ms"] = int((time.time() - started) * 1000)
+            body["minics"] = metadata
+            set_attributes(
+                root_span,
+                {
+                    "http.status_code": 200,
+                    "grounding.applied": bool(grounding["applied"]),
+                    "grounding.sources_count": len(grounding["sources"]),
+                    "grounding.context_tokens": int(grounding["context_tokens"]),
+                    "generation.model": model,
+                    "proxy.latency_ms": round((time.time() - started) * 1000, 3),
+                },
+            )
+            return JSONResponse(content=body)
 
     def _grounding_dict_block(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False)
 
     def _rag_stream_response(
-        client, payload: dict[str, Any], forwarded, grounding, metadata, model
+        client,
+        payload: dict[str, Any],
+        forwarded,
+        grounding,
+        metadata,
+        model,
+        *,
+        parent_span=None,
     ):
         """SSE stream with ``grounding`` in the first (empty-delta) chunk."""
-        try:
-            stream = client.chat.completions.create(
-                **payload, messages=forwarded, stream=True
-            )
+        with span(
+            "minics.proxy.generation",
+            {"generation.model": model, "generation.stream": True},
+            parent=parent_span,
+        ) as generation_span:
+            generation_started = time.perf_counter()
+            try:
+                stream = client.chat.completions.create(
+                    **payload, messages=forwarded, stream=True
+                )
+            except Exception as exc:  # noqa: BLE001 - best effort mid-stream error
+                LOGGER.exception("rag stream failed")
+                mark_error(generation_span, f"Upstream stream failed: {exc}", exc)
+                error = {"error": {"message": f"Upstream stream failed: {exc}"}}
+                yield f"data: {json.dumps(error)}\n\n"
+                return
             first_chunk = {
                 "id": "chatcmpl-minics",
                 "object": "chat.completion.chunk",
@@ -510,35 +786,87 @@ def create_proxy_app(ctx: AppContext | None = None) -> FastAPI:
                 "minics": metadata,
             }
             yield f"data: {_grounding_dict_block(first_chunk)}\n\n"
-            for chunk in stream:
-                body = chunk.model_dump(exclude_none=True)
-                yield f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
-            yield "data: [DONE]\n\n"
-        except Exception as exc:  # noqa: BLE001 - best effort mid-stream error
-            LOGGER.exception("rag stream failed")
-            error = {"error": {"message": f"Upstream stream failed: {exc}"}}
-            yield f"data: {json.dumps(error)}\n\n"
+            chunks = 0
+            ttfb_ms: float | None = None
+            try:
+                for chunk in stream:
+                    if ttfb_ms is None:
+                        ttfb_ms = (time.perf_counter() - generation_started) * 1000
+                    chunks += 1
+                    body = chunk.model_dump(exclude_none=True)
+                    yield f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
+                set_attributes(
+                    generation_span,
+                    {
+                        "generation.status": "ok",
+                        "generation.ttfb_ms": round(ttfb_ms or 0.0, 3),
+                        "generation.chunks": chunks,
+                        "generation.latency_ms": round(
+                            (time.perf_counter() - generation_started) * 1000, 3
+                        ),
+                    },
+                )
+                yield "data: [DONE]\n\n"
+            except Exception as exc:  # noqa: BLE001 - best effort mid-stream error
+                LOGGER.exception("rag stream failed")
+                mark_error(generation_span, f"Upstream stream failed: {exc}", exc)
+                error = {"error": {"message": f"Upstream stream failed: {exc}"}}
+                yield f"data: {json.dumps(error)}\n\n"
 
     def _stream_response(
-        client, request: ChatCompletionRequest, forwarded, metadata, model, options=None
+        client,
+        request: ChatCompletionRequest,
+        forwarded,
+        metadata,
+        model,
+        options=None,
+        *,
+        parent_span=None,
     ):
         """Yield SSE chunks; the first chunk carries the ``minics`` metadata."""
-        try:
-            payload = _upstream_payload(request, options or request.minics or MinicsOptions())
-            payload["model"] = model
-            stream = client.chat.completions.create(**payload, messages=forwarded, stream=True)
-            first = True
-            for chunk in stream:
-                body = chunk.model_dump(exclude_none=True)
-                if first:
-                    body["minics"] = metadata
-                    first = False
-                yield f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
-            yield "data: [DONE]\n\n"
-        except Exception as exc:  # noqa: BLE001 - best effort mid-stream error
-            LOGGER.exception("stream failed")
-            error = {"error": {"message": f"Upstream stream failed: {exc}"}}
-            yield f"data: {json.dumps(error)}\n\n"
+        with span(
+            "minics.proxy.generation",
+            {"generation.model": model, "generation.stream": True},
+            parent=parent_span,
+        ) as generation_span:
+            generation_started = time.perf_counter()
+            try:
+                payload = _upstream_payload(
+                    request, options or request.minics or MinicsOptions()
+                )
+                payload["model"] = model
+                stream = client.chat.completions.create(
+                    **payload, messages=forwarded, stream=True
+                )
+                first = True
+                chunks = 0
+                ttfb_ms: float | None = None
+                for chunk in stream:
+                    if ttfb_ms is None:
+                        ttfb_ms = (time.perf_counter() - generation_started) * 1000
+                    chunks += 1
+                    body = chunk.model_dump(exclude_none=True)
+                    if first:
+                        body["minics"] = metadata
+                        first = False
+                    yield f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
+                set_attributes(
+                    generation_span,
+                    {
+                        "generation.status": "ok",
+                        "generation.ttfb_ms": round(ttfb_ms or 0.0, 3),
+                        "generation.chunks": chunks,
+                        "generation.latency_ms": round(
+                            (time.perf_counter() - generation_started) * 1000, 3
+                        ),
+                    },
+                )
+                yield "data: [DONE]\n\n"
+            except Exception as exc:  # noqa: BLE001 - best effort mid-stream error
+                LOGGER.exception("stream failed")
+                mark_error(generation_span, f"Upstream stream failed: {exc}", exc)
+                error = {"error": {"message": f"Upstream stream failed: {exc}"}}
+                yield f"data: {json.dumps(error)}\n\n"
 
     return app
 

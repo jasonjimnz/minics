@@ -10,12 +10,14 @@ still answers, and vice-versa.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from minics.domain.entities import Citation
 from minics.llm.client import LLMError, embed_texts, rerank_docs
+from minics.otel import set_attributes, span
 from minics.rag.fusion import fuse_hit_lists
 from minics.services.base import Service
 from minics.services.repositories import DocumentChunkRepository, DocumentRepository
@@ -177,65 +179,200 @@ class HybridRetriever(Service):
         top_k = top_k or settings.top_k
         candidates = candidates or settings.candidates
         allowed = set(document_ids or []) or None
+        started = time.perf_counter()
 
         result = RetrievalResult(query=query, used_rag=use_rag, used_graph=use_graph)
         rankings: dict[str, list[dict[str, Any]]] = {}
+        resolved_collection = collection or self.config.vector_store.collection
 
-        store = self.ctx.vectorstore_for(collection) if collection else self.ctx.vectorstore
-        if use_rag:
-            vector_hits = self._vector_search(query, candidates, allowed, store=store)
-            if vector_hits:
-                rankings["vector"] = vector_hits
-            result.diagnostics["vector_hits"] = len(vector_hits)
-            result.diagnostics["vector_ids"] = _hit_ids(vector_hits)
-
-        if use_graph:
-            graph_hits = self._graph_search(query, candidates, allowed)
-            if graph_hits:
-                rankings["graph"] = graph_hits
-            result.diagnostics["graph_hits"] = len(graph_hits)
-            result.diagnostics["graph_ids"] = _hit_ids(graph_hits)
-
-        # Ranked id lists per channel (ordered best-first) for per-channel
-        # recall measurement in evaluation harnesses.
-        result.diagnostics["channels"] = {
-            name: _hit_ids(hits) for name, hits in rankings.items()
-        }
-
-        if not rankings:
-            return result
-
-        fused = fuse_hit_lists(
-            rankings,
-            k=settings.rrf_k,
-            weights={"vector": settings.vector_weight, "graph": settings.graph_weight},
-        )
-
-        # Optional cross-encoder reranking: reorder the fused candidate pool
-        # by reranker relevance and keep the best ``top_k``.  Degrades to the
-        # fused ordering when the endpoint is missing or fails.
-        rerank_applied = False
-        want_rerank = (
-            self.config.rerank_ready
-            if use_rerank is None
-            else (bool(use_rerank) and self.config.rerank_ready)
-        )
-        if want_rerank:
-            fused, rerank_applied, reason = self._rerank(
-                query, fused, top_k, pool=rerank_pool
+        with span(
+            "minics.retrieval.retrieve",
+            {
+                "retrieval.k": int(top_k),
+                "retrieval.candidates": int(candidates),
+                "retrieval.rrf_k": int(settings.rrf_k),
+                "retrieval.weights.vector": float(settings.vector_weight),
+                "retrieval.weights.graph": float(settings.graph_weight),
+                "retrieval.use_rag": bool(use_rag),
+                "retrieval.use_graph": bool(use_graph),
+                "retrieval.collection": resolved_collection,
+                "retrieval.query_length": len(query or ""),
+                "retrieval.rerank.requested": (
+                    bool(use_rerank)
+                    if use_rerank is not None
+                    else bool(settings.rerank.enabled)
+                ),
+            },
+        ) as root_span:
+            store = (
+                self.ctx.vectorstore_for(collection) if collection else self.ctx.vectorstore
             )
-            if not rerank_applied and reason:
-                result.diagnostics["rerank_reason"] = reason
-        else:
-            result.diagnostics["rerank_reason"] = (
-                "disabled_by_request" if use_rerank is False else "disabled"
+            if use_rag:
+                with span(
+                    "minics.retrieval.channel.vector",
+                    {
+                        "channel": "vector",
+                        "limit": int(candidates),
+                        "allowed_documents": len(allowed) if allowed else 0,
+                    },
+                ) as channel_span:
+                    channel_started = time.perf_counter()
+                    vector_error: list[str] = []
+                    vector_hits = self._vector_search(
+                        query, candidates, allowed, store=store, error_out=vector_error
+                    )
+                    set_attributes(
+                        channel_span,
+                        {
+                            "n_candidates": len(vector_hits),
+                            "latency_ms": round(
+                                (time.perf_counter() - channel_started) * 1000, 3
+                            ),
+                            "degraded": bool(vector_error),
+                            "reason": vector_error[0] if vector_error else None,
+                        },
+                    )
+                if vector_hits:
+                    rankings["vector"] = vector_hits
+                result.diagnostics["vector_hits"] = len(vector_hits)
+                result.diagnostics["vector_ids"] = _hit_ids(vector_hits)
+
+            if use_graph:
+                with span(
+                    "minics.retrieval.channel.graph",
+                    {
+                        "channel": "graph",
+                        "limit": int(candidates),
+                        "allowed_documents": len(allowed) if allowed else 0,
+                    },
+                ) as channel_span:
+                    channel_started = time.perf_counter()
+                    graph_error: list[str] = []
+                    graph_hits = self._graph_search(
+                        query, candidates, allowed, error_out=graph_error
+                    )
+                    set_attributes(
+                        channel_span,
+                        {
+                            "n_candidates": len(graph_hits),
+                            "latency_ms": round(
+                                (time.perf_counter() - channel_started) * 1000, 3
+                            ),
+                            "degraded": bool(graph_error),
+                            "reason": graph_error[0] if graph_error else None,
+                        },
+                    )
+                if graph_hits:
+                    rankings["graph"] = graph_hits
+                result.diagnostics["graph_hits"] = len(graph_hits)
+                result.diagnostics["graph_ids"] = _hit_ids(graph_hits)
+
+            # Ranked id lists per channel (ordered best-first) for per-channel
+            # recall measurement in evaluation harnesses.
+            result.diagnostics["channels"] = {
+                name: _hit_ids(hits) for name, hits in rankings.items()
+            }
+
+            if rankings:
+                with span(
+                    "minics.retrieval.fusion",
+                    {
+                        "channels": ",".join(rankings.keys()),
+                        "rrf_k": int(settings.rrf_k),
+                        "weights.vector": float(settings.vector_weight),
+                        "weights.graph": float(settings.graph_weight),
+                        "input.vector": len(rankings.get("vector", [])),
+                        "input.graph": len(rankings.get("graph", [])),
+                    },
+                ) as fusion_span:
+                    fusion_started = time.perf_counter()
+                    fused = fuse_hit_lists(
+                        rankings,
+                        k=settings.rrf_k,
+                        weights={
+                            "vector": settings.vector_weight,
+                            "graph": settings.graph_weight,
+                        },
+                    )
+                    set_attributes(
+                        fusion_span,
+                        {
+                            "output_candidates": len(fused),
+                            "latency_ms": round(
+                                (time.perf_counter() - fusion_started) * 1000, 3
+                            ),
+                        },
+                    )
+
+                # Optional cross-encoder reranking: reorder the fused candidate
+                # pool by reranker relevance and keep the best ``top_k``.
+                # Degrades to the fused ordering when the endpoint is missing or
+                # fails — the span carries the degradation reason.
+                rerank_applied = False
+                rerank_reason: str | None = None
+                pool_configured = int(settings.rerank.pool)
+                effective_pool = int(rerank_pool) if rerank_pool is not None else pool_configured
+                want_rerank = (
+                    self.config.rerank_ready
+                    if use_rerank is None
+                    else (bool(use_rerank) and self.config.rerank_ready)
+                )
+                with span(
+                    "minics.retrieval.rerank",
+                    {
+                        "rerank.pool": effective_pool,
+                        "rerank.pool_configured": pool_configured,
+                        "rerank.top_k": int(top_k),
+                        "rerank.input_candidates": len(fused),
+                        "rerank.requested": (
+                            bool(use_rerank)
+                            if use_rerank is not None
+                            else bool(settings.rerank.enabled)
+                        ),
+                    },
+                ) as rerank_span:
+                    rerank_started = time.perf_counter()
+                    if want_rerank:
+                        fused, rerank_applied, reason = self._rerank(
+                            query, fused, top_k, pool=rerank_pool
+                        )
+                        if not rerank_applied and reason:
+                            result.diagnostics["rerank_reason"] = reason
+                        rerank_reason = reason if not rerank_applied else None
+                    else:
+                        rerank_reason = (
+                            "disabled_by_request" if use_rerank is False else "disabled"
+                        )
+                        result.diagnostics["rerank_reason"] = rerank_reason
+                    result.diagnostics["rerank"] = rerank_applied
+                    set_attributes(
+                        rerank_span,
+                        {
+                            "rerank.applied": bool(rerank_applied),
+                            "rerank.reason": rerank_reason or "",
+                            "rerank.output_candidates": len(fused),
+                            "rerank.latency_ms": round(
+                                (time.perf_counter() - rerank_started) * 1000, 3
+                            ),
+                        },
+                    )
+
+                fused = fused[:top_k]
+                result.chunks = self._enrich(fused)
+                result.diagnostics["fused"] = len(result.chunks)
+
+            set_attributes(
+                root_span,
+                {
+                    "retrieval.channels": ",".join(rankings.keys()),
+                    "retrieval.n_candidates.vector": result.diagnostics.get("vector_hits", 0),
+                    "retrieval.n_candidates.graph": result.diagnostics.get("graph_hits", 0),
+                    "retrieval.n_fused": result.diagnostics.get("fused", 0),
+                    "retrieval.rerank.applied": bool(result.diagnostics.get("rerank", False)),
+                    "retrieval.rerank.reason": result.diagnostics.get("rerank_reason") or "",
+                    "retrieval.latency_ms": round((time.perf_counter() - started) * 1000, 3),
+                },
             )
-        result.diagnostics["rerank"] = rerank_applied
-
-        fused = fused[:top_k]
-
-        result.chunks = self._enrich(fused)
-        result.diagnostics["fused"] = len(result.chunks)
         return result
 
     def index_summary(self) -> dict[str, int]:
@@ -246,12 +383,20 @@ class HybridRetriever(Service):
 
     # -- retrievers ------------------------------------------------------
     def _vector_search(
-        self, query: str, limit: int, allowed: set[int] | None, *, store=None
+        self,
+        query: str,
+        limit: int,
+        allowed: set[int] | None,
+        *,
+        store=None,
+        error_out: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         try:
             vector = embed_texts([query], self.config)[0]
         except LLMError as exc:
             self.emit("retrieval.vector_failed", str(exc), level="warning")
+            if error_out is not None:
+                error_out.append(str(exc))
             return []
         where = None
         if allowed:
@@ -261,6 +406,8 @@ class HybridRetriever(Service):
             hits = target.query(vector, n_results=limit, where=where)
         except Exception as exc:  # noqa: BLE001 - degrade to graph-only
             self.emit("retrieval.vector_failed", str(exc), level="warning")
+            if error_out is not None:
+                error_out.append(str(exc))
             return []
         for hit in hits:
             metadata = hit.get("metadata") or {}
@@ -270,14 +417,23 @@ class HybridRetriever(Service):
         return hits
 
     def _graph_search(
-        self, query: str, limit: int, allowed: set[int] | None
+        self,
+        query: str,
+        limit: int,
+        allowed: set[int] | None,
+        *,
+        error_out: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         try:
             if not self.ctx.graph.is_available():
+                if error_out is not None:
+                    error_out.append("graph_unavailable")
                 return []
             hits = self.ctx.graph_indexer.search(query, limit=limit)
         except Exception as exc:  # noqa: BLE001 - degrade to vector-only
             self.emit("retrieval.graph_failed", str(exc), level="warning")
+            if error_out is not None:
+                error_out.append(str(exc))
             return []
         for hit in hits:
             hit["graph_score"] = hit.pop("score", 0.0)
